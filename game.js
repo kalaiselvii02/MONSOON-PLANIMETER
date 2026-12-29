@@ -7,6 +7,7 @@
   // UI elements
   const hud = document.getElementById('hud');
   const terrainLegend = document.getElementById('terrain-legend');
+  const guideBanner = document.getElementById('guide-banner');
   const areaValueEl = document.getElementById('area-value');
   const targetValueEl = document.getElementById('target-value');
   const cellCountEl = document.getElementById('cell-count');
@@ -114,14 +115,12 @@
         ],
       ],
       switches: [
-        { id: 'S1', x: 0.28, y: 0.34, mirrors: ['M1', 'M2'] },
-        { id: 'S2', x: 0.72, y: 0.52, mirrors: ['M2', 'M3'] },
+        { id: 'S1', x: 0.28, y: 0.34, mirrors: ['M1'] },
       ],
       mirrors: [
-        { id: 'M1', x: 0.4, y: 0.26 },
-        { id: 'M2', x: 0.58, y: 0.48 },
-        { id: 'M3', x: 0.78, y: 0.7 },
+        { id: 'M1', x: 0.42, y: 0.28 },
       ],
+      guided: true,
     },
     {
       name: 'Level 2',
@@ -441,6 +440,10 @@
     overlayResult.classList.toggle('hidden', nextState !== STATE.RESULT);
     hud.classList.toggle('hidden', nextState === STATE.TITLE);
     terrainLegend.classList.toggle('hidden', nextState === STATE.TITLE);
+    if (guideBanner) {
+      const showGuide = nextState === STATE.PLAYING && Boolean(LEVELS[game.levelIndex].guided);
+      guideBanner.classList.toggle('hidden', !showGuide);
+    }
   }
 
   function evaluateEnclosure() {
@@ -552,6 +555,17 @@
       const gy = Math.floor(game.pointer.y / game.gridStep);
       cursorPosEl.textContent = `${gx}, ${gy}`;
     }
+    if (guideBanner && LEVELS[game.levelIndex].guided) {
+      if (game.pins.length === 0) {
+        guideBanner.textContent = 'Step 1: Click or press Space on a glowing corner to begin tracing.';
+      } else if (game.pins.length < 3) {
+        guideBanner.textContent = `Step 2: Place ${3 - game.pins.length} more pin${3 - game.pins.length === 1 ? '' : 's'} along the dashed guide.`;
+      } else if (!game.loopClosed) {
+        guideBanner.textContent = 'Step 3: Close the loop back on your first pin to measure the plot!';
+      } else {
+        guideBanner.textContent = 'Great! Territory enclosed.';
+      }
+    }
   }
 
   function clamp(val, min, max) {
@@ -614,10 +628,14 @@
     game.time += dt;
     game.waterFlowOffset = (game.waterFlowOffset + dt * (0.42 + game.runoffLevel * 0.45)) % 1;
 
-    // Predictable cyclic monsoon runoff surge (0.15 calm -> 0.98 flood peak -> recedes)
+    // Calm runoff in guided Level 1; predictable cyclic surge in Level 2
     if (game.state === STATE.PLAYING) {
-      game.runoffPhase += dt * 0.22;
-      game.runoffLevel = 0.565 + Math.sin(game.runoffPhase - Math.PI * 0.5) * 0.415;
+      game.runoffPhase += dt * (LEVELS[game.levelIndex].guided ? 0.12 : 0.22);
+      if (LEVELS[game.levelIndex].guided) {
+        game.runoffLevel = 0.22 + Math.sin(game.runoffPhase) * 0.08;
+      } else {
+        game.runoffLevel = 0.565 + Math.sin(game.runoffPhase - Math.PI * 0.5) * 0.415;
+      }
       updateRunoffHUD();
     }
 
@@ -735,6 +753,48 @@
 
     pm.lastX = tx;
     pm.lastY = ty;
+  }
+
+  function drawBeginnerGuide() {
+    if (!LEVELS[game.levelIndex].guided || game.loopClosed) return;
+    const step = game.gridStep;
+    const cx = Math.floor(game.gridCols * 0.46);
+    const cy = Math.floor(game.gridRows * 0.46);
+    const halfW = 1;
+    const halfH = 1;
+
+    const corners = [
+      { x: (cx - halfW + 0.5) * step, y: (cy - halfH + 0.5) * step },
+      { x: (cx + halfW + 0.5) * step, y: (cy - halfH + 0.5) * step },
+      { x: (cx + halfW + 0.5) * step, y: (cy + halfH + 0.5) * step },
+      { x: (cx - halfW + 0.5) * step, y: (cy + halfH + 0.5) * step },
+    ];
+
+    const pulse = 0.5 + 0.5 * Math.sin(game.time * 4);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let i = 1; i < corners.length; i++) {
+      ctx.lineTo(corners[i].x, corners[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = `rgba(229, 198, 131, ${0.06 + pulse * 0.04})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(240, 216, 163, ${0.38 + pulse * 0.25})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -game.time * 18;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (const c of corners) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 10 + pulse * 4, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(240, 216, 163, ${0.42 + pulse * 0.3})`;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function reflectVector(dx, dy, mirrorAngleRad) {
@@ -1093,10 +1153,11 @@
     // 7. Drifting top-down cloud shadows & soft wisps
     drawClouds();
 
-    // 8. Mirror panels, redirected water flow, interactive switches, survey polygon, planimeter & reticle
+    // 8. Mirror panels, redirected water flow, beginner guide, switches, survey polygon, planimeter & reticle
     drawWaterFlowStreams();
     drawMirrorsAndSwitches();
     if (game.state !== STATE.TITLE) {
+      drawBeginnerGuide();
       drawSurveyPolygon();
       drawPlanimeterMechanism();
       drawPointerReticle();
