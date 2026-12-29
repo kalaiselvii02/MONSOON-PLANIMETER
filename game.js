@@ -464,8 +464,16 @@
     const target = level.targetArea;
     const diff = measured - target;
     const errorRatio = Math.abs(diff) / target;
-    const passed = errorRatio <= TARGET_TOLERANCE;
+    const areaOk = errorRatio <= TARGET_TOLERANCE;
     const accuracy = Math.max(0, Math.round((1 - errorRatio) * 100));
+
+    // Unified puzzle validation for Level 2
+    const switchesActivated = game.switches.some((sw) => sw.on);
+    const floodedCount = game.enclosedCells.filter((c) => c.terrain === 'channel').length;
+    const floodHazardHit =
+      !level.guided && game.runoffLevel >= 0.85 && floodedCount >= 2;
+    const needsSwitch = !level.guided && !switchesActivated;
+    const passed = areaOk && !floodHazardHit && !needsSwitch;
 
     resultPanel.classList.toggle('success', passed);
     resultPanel.classList.toggle('failure', !passed);
@@ -489,19 +497,28 @@
       updateLevelLocks();
     }
 
-    resultEyebrow.textContent = passed ? 'Victory · Survey Accepted' : 'Out of Tolerance';
+    resultEyebrow.textContent = passed ? 'Victory · Survey Accepted' : 'Validation Failed';
     resultTitle.textContent = passed
       ? game.levelIndex === 0
         ? 'Level 1 Complete!'
-        : 'Target Matched!'
+        : 'Level 2 Mastered!'
       : 'Try Again';
     resultMeasured.textContent = `${measured.toFixed(1)} m²`;
     resultTarget.textContent = `${target.toFixed(1)} m²`;
-    resultMessage.textContent = passed
-      ? justUnlockedLevel2
+
+    if (passed) {
+      resultMessage.textContent = justUnlockedLevel2
         ? `Victory! ${accuracy}% accuracy — Level 2 (Crescent Gorge) is now unlocked!`
-        : `Excellent trace! ${accuracy}% accuracy with ${game.enclosedCells.length} enclosed cells.`
-      : `Your plot is ${Math.abs(diff).toFixed(1)} m² too ${diff < 0 ? 'small' : 'large'}. Aim within ±${Math.round(TARGET_TOLERANCE * 100)}% of the target.`;
+        : `Excellent trace! ${accuracy}% accuracy with ${game.enclosedCells.length} enclosed cells.`;
+    } else if (!areaOk) {
+      resultMessage.textContent = `Your plot is ${Math.abs(diff).toFixed(1)} m² too ${diff < 0 ? 'small' : 'large'}. Aim within ±${Math.round(TARGET_TOLERANCE * 100)}% of the target.`;
+    } else if (floodHazardHit) {
+      resultMessage.textContent =
+        'Overflow hazard! Your plot enclosed flooded channel cells during peak runoff.';
+    } else {
+      resultMessage.textContent =
+        'Activate at least one switch (click or press E) to align the mirror water channels first.';
+    }
 
     btnResultNext.classList.toggle('hidden', !passed);
     setState(STATE.RESULT);
