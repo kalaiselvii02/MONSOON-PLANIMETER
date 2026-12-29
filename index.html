@@ -18,6 +18,10 @@
           <span id="area-value" class="hud-value">0.0 m²</span>
         </div>
         <div class="hud-pill">
+          <span class="hud-label">Target</span>
+          <span id="target-value" class="hud-value">240.0 m²</span>
+        </div>
+        <div class="hud-pill">
           <span class="hud-label">Cells</span>
           <span id="cell-count" class="hud-value">0</span>
         </div>
@@ -102,6 +106,29 @@
         <div class="btn-row">
           <button id="btn-levels-back" class="secondary-btn" type="button">Back</button>
           <button id="btn-levels-play" class="primary-btn" type="button">Play Selected</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Result Feedback Overlay -->
+    <section id="overlay-result" class="overlay hidden" aria-live="polite">
+      <div id="result-panel" class="panel panel-compact result-panel">
+        <p id="result-eyebrow" class="eyebrow">Survey Complete</p>
+        <h2 id="result-title" class="title title-sm">Target Matched!</h2>
+        <p id="result-message" class="subtitle"></p>
+        <div class="result-stats">
+          <div class="stat-box">
+            <span class="hud-label">Measured</span>
+            <span id="result-measured" class="hud-value">0.0 m²</span>
+          </div>
+          <div class="stat-box">
+            <span class="hud-label">Target</span>
+            <span id="result-target" class="hud-value">0.0 m²</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btn-result-retry" class="secondary-btn" type="button">Try Again</button>
+          <button id="btn-result-next" class="primary-btn" type="button">Next Level</button>
         </div>
       </div>
     </section>
