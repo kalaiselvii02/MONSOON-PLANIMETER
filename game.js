@@ -759,6 +759,20 @@
       updatePlanimeter(dt);
     }
 
+    if (game.pointer.active && game.state === STATE.PLAYING) {
+      const cell = getCellAt(game.pointer.x, game.pointer.y);
+      if (
+        !LEVELS[game.levelIndex].guided &&
+        game.runoffLevel >= 0.85 &&
+        cell &&
+        cell.terrain === 'channel'
+      ) {
+        if (Math.random() < dt * 3) {
+          spawnRipple(game.pointer.x, game.pointer.y, 26);
+        }
+      }
+    }
+
     // Smoothly rotate mirror panels toward their target angle (44° per switch)
     const mirrorEase = 1 - Math.exp(-9 * dt);
     for (const m of game.mirrors) {
@@ -1593,6 +1607,26 @@
     const alpha = isDanger ? 0.14 + pulse * 0.16 : 0.06 + pulse * 0.07;
 
     ctx.save();
+
+    // Level 2 active overflowing monsoon runoff on channel cells
+    if (!LEVELS[game.levelIndex].guided && game.runoffLevel >= 0.78) {
+      const step = game.gridStep;
+      const floodAlpha = 0.18 + (game.runoffLevel - 0.78) * 1.1;
+      for (let r = 0; r < game.gridRows; r++) {
+        const row = game.gridCells[r];
+        for (let c = 0; c < game.gridCols; c++) {
+          const cell = row[c];
+          if (cell.terrain === 'channel') {
+            ctx.fillStyle = `rgba(235, 118, 96, ${Math.min(0.42, floodAlpha * (0.7 + pulse * 0.3))})`;
+            ctx.fillRect(cell.x, cell.y, step, step);
+            ctx.strokeStyle = `rgba(255, 180, 160, ${0.45 + pulse * 0.35})`;
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(cell.x + 1, cell.y + 1, step - 2, step - 2);
+          }
+        }
+      }
+    }
+
     const grad = ctx.createRadialGradient(
       game.width * 0.5,
       game.height * 0.5,
