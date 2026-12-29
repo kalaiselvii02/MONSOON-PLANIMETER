@@ -12,6 +12,9 @@
   const cellCountEl = document.getElementById('cell-count');
   const pinCountEl = document.getElementById('pin-count');
   const cursorPosEl = document.getElementById('cursor-pos');
+  const runoffPill = document.getElementById('runoff-pill');
+  const runoffFill = document.getElementById('runoff-fill');
+  const runoffValueEl = document.getElementById('runoff-value');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayPause = document.getElementById('overlay-pause');
   const overlayResult = document.getElementById('overlay-result');
@@ -204,6 +207,8 @@
     switches: [],
     mirrors: [],
     waterFlowOffset: 0,
+    runoffLevel: 0.2,
+    runoffPhase: 0,
   };
 
   // ---------------------------------------------------------------------------
@@ -607,7 +612,14 @@
     if (game.state === STATE.PAUSED) return;
 
     game.time += dt;
-    game.waterFlowOffset = (game.waterFlowOffset + dt * 0.42) % 1;
+    game.waterFlowOffset = (game.waterFlowOffset + dt * (0.42 + game.runoffLevel * 0.45)) % 1;
+
+    // Predictable cyclic monsoon runoff surge (0.15 calm -> 0.98 flood peak -> recedes)
+    if (game.state === STATE.PLAYING) {
+      game.runoffPhase += dt * 0.22;
+      game.runoffLevel = 0.565 + Math.sin(game.runoffPhase - Math.PI * 0.5) * 0.415;
+      updateRunoffHUD();
+    }
 
     // Keyboard boundary-tracing cursor movement
     if (game.state === STATE.PLAYING) {
@@ -1090,8 +1102,9 @@
       drawPointerReticle();
     }
 
-    // 9. Monsoon rain overlay
+    // 9. Monsoon rain & runoff warning overlay
     drawRain();
+    drawRunoffWarning();
   }
 
   function drawContourGrid(w, h) {
@@ -1416,6 +1429,42 @@
     ctx.fillStyle = '#f3f6f1';
     ctx.fillText(label, badgeX, badgeY);
 
+    ctx.restore();
+  }
+
+  function updateRunoffHUD() {
+    if (!runoffPill || !runoffFill || !runoffValueEl) return;
+    const pct = Math.round(game.runoffLevel * 100);
+    runoffFill.style.width = `${pct}%`;
+    runoffValueEl.textContent = `${pct}%`;
+    runoffPill.classList.toggle('warning', game.runoffLevel >= 0.6 && game.runoffLevel < 0.85);
+    runoffPill.classList.toggle('danger', game.runoffLevel >= 0.85);
+  }
+
+  function drawRunoffWarning() {
+    if (game.state !== STATE.PLAYING || game.runoffLevel < 0.6) return;
+    const isDanger = game.runoffLevel >= 0.85;
+    const pulse = 0.5 + 0.5 * Math.sin(game.time * (isDanger ? 9 : 4.5));
+    const alpha = isDanger ? 0.14 + pulse * 0.16 : 0.06 + pulse * 0.07;
+
+    ctx.save();
+    const grad = ctx.createRadialGradient(
+      game.width * 0.5,
+      game.height * 0.5,
+      Math.min(game.width, game.height) * 0.28,
+      game.width * 0.5,
+      game.height * 0.5,
+      Math.max(game.width, game.height) * 0.68
+    );
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    grad.addColorStop(
+      1,
+      isDanger
+        ? `rgba(235, 110, 96, ${alpha})`
+        : `rgba(240, 196, 98, ${alpha})`
+    );
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, game.width, game.height);
     ctx.restore();
   }
 
