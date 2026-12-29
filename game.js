@@ -1,0 +1,655 @@
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+
+  // UI elements
+  const hud = document.getElementById('hud');
+  const areaValueEl = document.getElementById('area-value');
+  const pinCountEl = document.getElementById('pin-count');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayPause = document.getElementById('overlay-pause');
+  const btnStart = document.getElementById('btn-start');
+  const btnLevel = document.getElementById('btn-level');
+  const btnPause = document.getElementById('btn-pause');
+  const btnResume = document.getElementById('btn-resume');
+  const btnRestart = document.getElementById('btn-restart');
+  const btnClear = document.getElementById('btn-clear');
+
+  const STATE = {
+    TITLE: 'title',
+    PLAYING: 'playing',
+    PAUSED: 'paused',
+  };
+
+  // Scale factor converting canvas px^2 to approximate terrace m^2
+  const SQ_METERS_PER_PX = 0.04;
+
+  // Shared top-down palette to keep both levels visually consistent
+  const PALETTE = {
+    groundBase: '#2c553b',
+    mountainOuter: '#355c47',
+    mountainMid: '#436e55',
+    mountainPeak: '#548265',
+    bundDark: '#1f3e2b',
+    bundMain: '#6f9c65',
+    bundHighlight: '#a8c98f',
+    waterDeep: '#3a7b80',
+    waterMid: '#589fa1',
+    waterShimmer: 'rgba(218, 245, 242, 0.45)',
+    terraceColors: [
+      '#78b06c',
+      '#619d62',
+      '#4d8a58',
+      '#3c774d',
+      '#2e6442',
+    ],
+    cloudShadow: 'rgba(18, 38, 30, 0.14)',
+    cloudWisp: 'rgba(232, 244, 240, 0.12)',
+  };
+
+  // Normalized level layouts (0..1) so they scale cleanly to any screen size
+  const LEVELS = [
+    {
+      name: 'Level 1',
+      mountains: [
+        { cx: 0.08, cy: 0.12, rx: 0.28, ry: 0.26, rot: -0.25 },
+        { cx: 0.92, cy: 0.1, rx: 0.26, ry: 0.22, rot: 0.3 },
+        { cx: 0.96, cy: 0.92, rx: 0.2, ry: 0.18, rot: -0.4 },
+      ],
+      queenTerraces: [
+        { cx: 0.46, cy: 0.46, rx: 0.28, ry: 0.22, rot: -0.08, rings: 5 },
+        { cx: 0.66, cy: 0.72, rx: 0.2, ry: 0.15, rot: 0.18, rings: 4 },
+        { cx: 0.24, cy: 0.74, rx: 0.18, ry: 0.14, rot: -0.22, rings: 4 },
+      ],
+      channels: [
+        [
+          { x: 0.12, y: 0.02 },
+          { x: 0.22, y: 0.2 },
+          { x: 0.34, y: 0.3 },
+          { x: 0.46, y: 0.42 },
+          { x: 0.42, y: 0.62 },
+          { x: 0.54, y: 0.8 },
+          { x: 0.48, y: 1.02 },
+        ],
+        [
+          { x: 0.46, y: 0.42 },
+          { x: 0.68, y: 0.4 },
+          { x: 0.84, y: 0.56 },
+          { x: 1.02, y: 0.66 },
+        ],
+      ],
+    },
+    {
+      name: 'Level 2',
+      mountains: [
+        { cx: 0.06, cy: 0.5, rx: 0.2, ry: 0.38, rot: 0.1 },
+        { cx: 0.94, cy: 0.42, rx: 0.22, ry: 0.34, rot: -0.12 },
+        { cx: 0.5, cy: 0.04, rx: 0.32, ry: 0.16, rot: 0 },
+      ],
+      queenTerraces: [
+        { cx: 0.5, cy: 0.5, rx: 0.26, ry: 0.24, rot: 0.12, rings: 5 },
+        { cx: 0.32, cy: 0.28, rx: 0.16, ry: 0.13, rot: -0.2, rings: 4 },
+        { cx: 0.68, cy: 0.74, rx: 0.18, ry: 0.13, rot: -0.15, rings: 4 },
+      ],
+      channels: [
+        [
+          { x: 0.48, y: -0.02 },
+          { x: 0.54, y: 0.18 },
+          { x: 0.44, y: 0.34 },
+          { x: 0.5, y: 0.52 },
+          { x: 0.36, y: 0.72 },
+          { x: 0.22, y: 1.02 },
+        ],
+        [
+          { x: 0.5, y: 0.52 },
+          { x: 0.68, y: 0.56 },
+          { x: 0.8, y: 0.74 },
+          { x: 0.86, y: 1.02 },
+        ],
+      ],
+    },
+  ];
+
+  const game = {
+    state: STATE.TITLE,
+    levelIndex: 0,
+    width: 0,
+    height: 0,
+    dpr: 1,
+    time: 0,
+    lastTimestamp: 0,
+    pointer: { x: 0, y: 0, active: false },
+    pins: [],
+    rain: [],
+    ripples: [],
+    clouds: [],
+  };
+
+  // ---------------------------------------------------------------------------
+  // Responsive Canvas Setup
+  // ---------------------------------------------------------------------------
+  function resizeCanvas() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    game.width = Math.max(1, Math.floor(rect.width));
+    game.height = Math.max(1, Math.floor(rect.height));
+    game.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.floor(game.width * game.dpr);
+    canvas.height = Math.floor(game.height * game.dpr);
+    ctx.setTransform(game.dpr, 0, 0, game.dpr, 0, 0);
+
+    seedAtmosphere();
+  }
+
+  function seedAtmosphere() {
+    const dropCount = Math.min(120, Math.max(45, Math.floor((game.width * game.height) / 13000)));
+    game.rain = Array.from({ length: dropCount }, () => createRaindrop(true));
+
+    game.clouds = Array.from({ length: 5 }, (_, i) => ({
+      x: (game.width / 4) * i - game.width * 0.1,
+      y: game.height * (0.16 + ((i * 0.21) % 0.72)),
+      rx: game.width * (0.13 + (i % 2) * 0.06),
+      ry: game.height * (0.09 + (i % 3) * 0.03),
+      speed: 14 + i * 3.5,
+      rot: -0.2 + (i % 3) * 0.18,
+    }));
+  }
+
+  function createRaindrop(randomY = false) {
+    return {
+      x: Math.random() * (game.width + 120) - 40,
+      y: randomY ? Math.random() * game.height : -20 - Math.random() * 80,
+      length: 12 + Math.random() * 14,
+      speed: 400 + Math.random() * 200,
+      alpha: 0.1 + Math.random() * 0.16,
+    };
+  }
+
+  function spawnRipple(x, y, maxRadius = 24) {
+    game.ripples.push({
+      x,
+      y,
+      radius: 2,
+      maxRadius,
+      alpha: 0.5,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // State Transitions & HUD
+  // ---------------------------------------------------------------------------
+  function setState(nextState) {
+    game.state = nextState;
+    overlayTitle.classList.toggle('hidden', nextState !== STATE.TITLE);
+    overlayPause.classList.toggle('hidden', nextState !== STATE.PAUSED);
+    hud.classList.toggle('hidden', nextState === STATE.TITLE);
+  }
+
+  function setLevel(index) {
+    game.levelIndex = (index + LEVELS.length) % LEVELS.length;
+    btnLevel.textContent = LEVELS[game.levelIndex].name;
+    clearPins();
+  }
+
+  function clearPins() {
+    game.pins = [];
+    updateHUD();
+  }
+
+  function computePolygonAreaPx(points) {
+    if (points.length < 3) return 0;
+    let sum = 0;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      sum += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(sum) * 0.5;
+  }
+
+  function updateHUD() {
+    const areaM2 = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
+    areaValueEl.textContent = `${areaM2.toFixed(1)} m²`;
+    pinCountEl.textContent = String(game.pins.length);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Update Loop
+  // ---------------------------------------------------------------------------
+  function update(dt) {
+    if (game.state === STATE.PAUSED) return;
+
+    game.time += dt;
+
+    // Drift top-down cloud shadows & wisps
+    for (const c of game.clouds) {
+      c.x += c.speed * dt;
+      if (c.x - c.rx > game.width + 60) {
+        c.x = -c.rx - 60;
+      }
+    }
+
+    // Monsoon rain streaks
+    const windX = -70;
+    for (const drop of game.rain) {
+      drop.x += windX * dt;
+      drop.y += drop.speed * dt;
+      if (drop.y > game.height + 20) {
+        Object.assign(drop, createRaindrop(false));
+      }
+    }
+
+    // Gentle ambient ripples across the flooded terraces
+    if (Math.random() < dt * 4) {
+      spawnRipple(
+        game.width * (0.18 + Math.random() * 0.64),
+        game.height * (0.18 + Math.random() * 0.64),
+        10 + Math.random() * 14
+      );
+    }
+
+    for (let i = game.ripples.length - 1; i >= 0; i--) {
+      const r = game.ripples[i];
+      r.radius += 22 * dt;
+      r.alpha = Math.max(0, 0.45 * (1 - r.radius / r.maxRadius));
+      if (r.radius >= r.maxRadius) {
+        game.ripples.splice(i, 1);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering (Clean 2D Top-Down Perspective)
+  // ---------------------------------------------------------------------------
+  function render() {
+    const w = game.width;
+    const h = game.height;
+    const level = LEVELS[game.levelIndex];
+
+    // 1. Base valley ground
+    ctx.fillStyle = PALETTE.groundBase;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Subtle top-down topographic grid lines
+    drawContourGrid(w, h);
+
+    // 3. Mountains (top-down layered contour ridges)
+    for (const m of level.mountains) {
+      drawMountain(m, w, h);
+    }
+
+    // 4. Queen terraces (concentric stepped paddy basins)
+    for (const qt of level.queenTerraces) {
+      drawQueenTerrace(qt, w, h);
+    }
+
+    // 5. Winding water channels / irrigation streams
+    for (const ch of level.channels) {
+      drawWaterChannel(ch, w, h);
+    }
+
+    // 6. Water ripples
+    drawRipples();
+
+    // 7. Drifting top-down cloud shadows & soft wisps
+    drawClouds();
+
+    // 8. Survey polygon & reticle
+    if (game.state !== STATE.TITLE) {
+      drawSurveyPolygon();
+      drawPointerReticle();
+    }
+
+    // 9. Monsoon rain overlay
+    drawRain();
+  }
+
+  function drawContourGrid(w, h) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(180, 212, 180, 0.06)';
+    ctx.lineWidth = 1;
+    const step = Math.max(48, Math.min(84, Math.floor(w / 18)));
+    for (let x = step; x < w; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = step; y < h; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawMountain(m, w, h) {
+    const cx = m.cx * w;
+    const cy = m.cy * h;
+    const rx = m.rx * w;
+    const ry = m.ry * h;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(m.rot);
+
+    const layers = [
+      { scale: 1.0, fill: PALETTE.mountainOuter, stroke: 'rgba(20, 42, 32, 0.35)' },
+      { scale: 0.72, fill: PALETTE.mountainMid, stroke: 'rgba(170, 206, 175, 0.14)' },
+      { scale: 0.44, fill: PALETTE.mountainPeak, stroke: 'rgba(210, 232, 205, 0.2)' },
+    ];
+
+    for (const layer of layers) {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * layer.scale, ry * layer.scale, 0, 0, Math.PI * 2);
+      ctx.fillStyle = layer.fill;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = layer.stroke;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawQueenTerrace(qt, w, h) {
+    const cx = qt.cx * w;
+    const cy = qt.cy * h;
+    const baseRx = qt.rx * w;
+    const baseRy = qt.ry * h;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(qt.rot);
+
+    for (let i = 0; i < qt.rings; i++) {
+      const ratio = 1 - i * (0.76 / qt.rings);
+      const rx = baseRx * ratio;
+      const ry = baseRy * ratio;
+      const color = PALETTE.terraceColors[i % PALETTE.terraceColors.length];
+
+      // Flooded terrace basin
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      // Subtle top-down water reflection band
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(170, 224, 218, 0.14)' : 'rgba(150, 210, 205, 0.08)';
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.18, -ry * 0.22, rx * 0.85, ry * 0.55, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Earthen contour bund (outer shadow + grassy ridge + top highlight)
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = PALETTE.bundDark;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.strokeStyle = PALETTE.bundMain;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.strokeStyle = PALETTE.bundHighlight;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function traceSmoothChannel(points, w, h) {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x * w, points[0].y * h);
+    for (let i = 1; i < points.length - 1; i++) {
+      const xc = ((points[i].x + points[i + 1].x) * 0.5) * w;
+      const yc = ((points[i].y + points[i + 1].y) * 0.5) * h;
+      ctx.quadraticCurveTo(points[i].x * w, points[i].y * h, xc, yc);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last.x * w, last.y * h);
+  }
+
+  function drawWaterChannel(points, w, h) {
+    const channelWidth = Math.max(12, Math.min(24, w * 0.018));
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Channel bank shadow
+    traceSmoothChannel(points, w, h);
+    ctx.strokeStyle = PALETTE.bundDark;
+    ctx.lineWidth = channelWidth + 8;
+    ctx.stroke();
+
+    // Grassy bank lip
+    traceSmoothChannel(points, w, h);
+    ctx.strokeStyle = PALETTE.bundMain;
+    ctx.lineWidth = channelWidth + 4;
+    ctx.stroke();
+
+    // Deep water body
+    traceSmoothChannel(points, w, h);
+    ctx.strokeStyle = PALETTE.waterDeep;
+    ctx.lineWidth = channelWidth;
+    ctx.stroke();
+
+    // Lighter center stream
+    traceSmoothChannel(points, w, h);
+    ctx.strokeStyle = PALETTE.waterMid;
+    ctx.lineWidth = channelWidth * 0.55;
+    ctx.stroke();
+
+    // Animated flowing shimmer dashes
+    traceSmoothChannel(points, w, h);
+    ctx.strokeStyle = PALETTE.waterShimmer;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([14, 24]);
+    ctx.lineDashOffset = -game.time * 38;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  function drawClouds() {
+    for (const c of game.clouds) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+
+      // Soft ground shadow cast on terraces
+      ctx.beginPath();
+      ctx.ellipse(22, 26, c.rx, c.ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = PALETTE.cloudShadow;
+      ctx.fill();
+
+      // Clean translucent top-down cloud wisp
+      ctx.beginPath();
+      ctx.ellipse(0, 0, c.rx * 0.9, c.ry * 0.85, 0, 0, Math.PI * 2);
+      ctx.fillStyle = PALETTE.cloudWisp;
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  function drawRipples() {
+    for (const r of game.ripples) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(220, 244, 238, ${r.alpha})`;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawSurveyPolygon() {
+    const pins = game.pins;
+    if (pins.length === 0) return;
+
+    if (pins.length >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(pins[0].x, pins[0].y);
+      for (let i = 1; i < pins.length; i++) {
+        ctx.lineTo(pins[i].x, pins[i].y);
+      }
+      if (pins.length >= 3) {
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(213, 178, 108, 0.22)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#e5c683';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (game.pointer.active && game.state === STATE.PLAYING) {
+      const last = pins[pins.length - 1];
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(game.pointer.x, game.pointer.y);
+      ctx.strokeStyle = 'rgba(240, 216, 163, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < pins.length; i++) {
+      const p = pins[i];
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#182924';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#e5c683';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#f3f6f1';
+      ctx.fill();
+    }
+  }
+
+  function drawPointerReticle() {
+    if (!game.pointer.active || game.state !== STATE.PLAYING) return;
+    const { x, y } = game.pointer;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(240, 216, 163, 0.6)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRain() {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const drop of game.rain) {
+      ctx.beginPath();
+      ctx.moveTo(drop.x, drop.y);
+      ctx.lineTo(drop.x - drop.length * 0.2, drop.y + drop.length);
+      ctx.strokeStyle = `rgba(222, 240, 236, ${drop.alpha})`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function getCanvasCoords(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Main Loop
+  // ---------------------------------------------------------------------------
+  function loop(timestamp) {
+    if (!game.lastTimestamp) game.lastTimestamp = timestamp;
+    const dt = Math.min(0.05, (timestamp - game.lastTimestamp) / 1000);
+    game.lastTimestamp = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Event Wiring
+  // ---------------------------------------------------------------------------
+  window.addEventListener('resize', resizeCanvas);
+
+  canvas.addEventListener('pointermove', (e) => {
+    const pos = getCanvasCoords(e);
+    game.pointer.x = pos.x;
+    game.pointer.y = pos.y;
+    game.pointer.active = true;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    game.pointer.active = false;
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (game.state !== STATE.PLAYING) return;
+    if (e.button === 2) {
+      clearPins();
+      return;
+    }
+    const pos = getCanvasCoords(e);
+    game.pins.push(pos);
+    spawnRipple(pos.x, pos.y, 28);
+    updateHUD();
+  });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (game.state === STATE.PLAYING) setState(STATE.PAUSED);
+      else if (game.state === STATE.PAUSED) setState(STATE.PLAYING);
+    } else if ((e.key === 'c' || e.key === 'C') && game.state === STATE.PLAYING) {
+      clearPins();
+    }
+  });
+
+  btnStart.addEventListener('click', () => {
+    clearPins();
+    setState(STATE.PLAYING);
+  });
+
+  btnLevel.addEventListener('click', () => {
+    setLevel(game.levelIndex + 1);
+  });
+
+  btnPause.addEventListener('click', () => setState(STATE.PAUSED));
+  btnResume.addEventListener('click', () => setState(STATE.PLAYING));
+
+  btnRestart.addEventListener('click', () => {
+    clearPins();
+    setState(STATE.PLAYING);
+  });
+
+  btnClear.addEventListener('click', clearPins);
+
+  // Boot
+  resizeCanvas();
+  setLevel(0);
+  setState(STATE.TITLE);
+  requestAnimationFrame(loop);
+})();

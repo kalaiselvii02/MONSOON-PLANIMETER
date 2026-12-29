@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Monsoon Planimeter</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Monsoon Planimeter game canvas"></canvas>
+
+    <!-- Top HUD (visible during gameplay) -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="hud-label">Area</span>
+          <span id="area-value" class="hud-value">0.0 m²</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">Pins</span>
+          <span id="pin-count" class="hud-value">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group">
+        <button id="btn-level" class="hud-btn" type="button" title="Switch level">Level 1</button>
+        <button id="btn-clear" class="hud-btn" type="button" title="Clear pins">Clear</button>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause game">Pause</button>
+      </div>
+    </header>
+
+    <!-- Title Overlay -->
+    <section id="overlay-title" class="overlay">
+      <div class="panel">
+        <p class="eyebrow">Terrace Survey Prototype</p>
+        <h1 class="title">Monsoon Planimeter</h1>
+        <p class="subtitle">
+          Trace the rain-fed hillside paddy terraces and measure enclosed plots with your surveyor planimeter.
+        </p>
+        <button id="btn-start" class="primary-btn" type="button">Begin Survey</button>
+        <p class="hint">Click or tap to drop pins · Right-click or press C to clear · Esc to pause</p>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="overlay-pause" class="overlay hidden">
+      <div class="panel panel-compact">
+        <h2 class="title title-sm">Paused</h2>
+        <p class="subtitle">The monsoon rain holds steady over the ridge.</p>
+        <div class="btn-row">
+          <button id="btn-resume" class="primary-btn" type="button">Resume</button>
+          <button id="btn-restart" class="secondary-btn" type="button">Restart</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
