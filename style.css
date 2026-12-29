@@ -353,6 +353,46 @@ body {
   display: none;
 }
 
+/* Terrain Legend */
+.legend {
+  position: absolute;
+  left: clamp(12px, 2.2vw, 20px);
+  bottom: clamp(12px, 2.2vw, 20px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-main);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.swatch-terrace { background: rgba(120, 176, 108, 0.85); }
+.swatch-channel { background: rgba(88, 159, 161, 0.9); }
+.swatch-mountain { background: rgba(112, 130, 118, 0.9); }
+.swatch-meadow { background: rgba(44, 85, 59, 0.9); }
+
 @media (max-width: 520px) {
   .hud {
     flex-wrap: wrap;

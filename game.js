@@ -6,6 +6,7 @@
 
   // UI elements
   const hud = document.getElementById('hud');
+  const terrainLegend = document.getElementById('terrain-legend');
   const areaValueEl = document.getElementById('area-value');
   const pinCountEl = document.getElementById('pin-count');
   const cursorPosEl = document.getElementById('cursor-pos');
@@ -135,6 +136,9 @@
     time: 0,
     lastTimestamp: 0,
     gridStep: 60,
+    gridCols: 0,
+    gridRows: 0,
+    gridCells: [],
     pointer: { x: 0, y: 0, active: false, inputMode: 'mouse' },
     keys: new Set(),
     pins: [],
@@ -157,6 +161,7 @@
     ctx.setTransform(game.dpr, 0, 0, game.dpr, 0, 0);
 
     game.gridStep = Math.max(48, Math.min(84, Math.floor(game.width / 18)));
+    buildGrid();
     if (game.pointer.x === 0 && game.pointer.y === 0) {
       game.pointer.x = game.width * 0.5;
       game.pointer.y = game.height * 0.5;
@@ -205,11 +210,115 @@
   // ---------------------------------------------------------------------------
   // State Transitions & HUD
   // ---------------------------------------------------------------------------
+  const TERRAIN = {
+    terrace: { label: 'Terrace', fill: 'rgba(132, 198, 114, 0.14)', border: 'rgba(200, 236, 176, 0.28)' },
+    channel: { label: 'Channel', fill: 'rgba(92, 190, 200, 0.22)', border: 'rgba(170, 234, 240, 0.4)' },
+    mountain: { label: 'Mountain', fill: 'rgba(160, 178, 168, 0.18)', border: 'rgba(216, 226, 218, 0.28)' },
+    meadow: { label: 'Meadow', fill: 'rgba(30, 62, 44, 0.08)', border: 'rgba(180, 212, 180, 0.16)' },
+  };
+
+  function distToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+    const t = clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  function classifyTerrain(cx, cy, level) {
+    const w = game.width;
+    const h = game.height;
+
+    // Channels take priority so streams remain unmistakably readable
+    const channelHalfW = Math.max(16, w * 0.02);
+    for (const ch of level.channels) {
+      for (let i = 0; i < ch.length - 1; i++) {
+        const d = distToSegment(
+          cx,
+          cy,
+          ch[i].x * w,
+          ch[i].y * h,
+          ch[i + 1].x * w,
+          ch[i + 1].y * h
+        );
+        if (d <= channelHalfW) return 'channel';
+      }
+    }
+
+    // Mountains
+    for (const m of level.mountains) {
+      const dx = cx - m.cx * w;
+      const dy = cy - m.cy * h;
+      const cos = Math.cos(-m.rot);
+      const sin = Math.sin(-m.rot);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const rx = m.rx * w;
+      const ry = m.ry * h;
+      if ((lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 0.92) {
+        return 'mountain';
+      }
+    }
+
+    // Queen terraces
+    for (const qt of level.queenTerraces) {
+      const dx = cx - qt.cx * w;
+      const dy = cy - qt.cy * h;
+      const cos = Math.cos(-qt.rot);
+      const sin = Math.sin(-qt.rot);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      const rx = qt.rx * w;
+      const ry = qt.ry * h;
+      if ((lx * lx) / (rx * rx) + (ly * ly) / (ry * ry) <= 1.0) {
+        return 'terrace';
+      }
+    }
+
+    return 'meadow';
+  }
+
+  function buildGrid() {
+    const step = game.gridStep;
+    const level = LEVELS[game.levelIndex];
+    game.gridCols = Math.ceil(game.width / step);
+    game.gridRows = Math.ceil(game.height / step);
+    game.gridCells = [];
+
+    for (let r = 0; r < game.gridRows; r++) {
+      const row = [];
+      for (let c = 0; c < game.gridCols; c++) {
+        const x = c * step;
+        const y = r * step;
+        const cx = x + step * 0.5;
+        const cy = y + step * 0.5;
+        row.push({
+          col: c,
+          row: r,
+          x,
+          y,
+          cx,
+          cy,
+          terrain: classifyTerrain(cx, cy, level),
+        });
+      }
+      game.gridCells.push(row);
+    }
+  }
+
+  function getCellAt(x, y) {
+    const col = clamp(Math.floor(x / game.gridStep), 0, Math.max(0, game.gridCols - 1));
+    const row = clamp(Math.floor(y / game.gridStep), 0, Math.max(0, game.gridRows - 1));
+    return game.gridCells[row]?.[col] || null;
+  }
+
   function setState(nextState) {
     game.state = nextState;
     overlayTitle.classList.toggle('hidden', nextState !== STATE.TITLE);
     overlayPause.classList.toggle('hidden', nextState !== STATE.PAUSED);
     hud.classList.toggle('hidden', nextState === STATE.TITLE);
+    terrainLegend.classList.toggle('hidden', nextState === STATE.TITLE);
   }
 
   function showMenuView(view) {
@@ -226,6 +335,7 @@
     levelCards.forEach((card, i) => {
       card.classList.toggle('selected', i === game.levelIndex);
     });
+    if (game.width > 0) buildGrid();
     clearPins();
   }
 
@@ -343,23 +453,23 @@
     ctx.fillStyle = PALETTE.groundBase;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Subtle top-down topographic grid lines
-    drawContourGrid(w, h);
-
-    // 3. Mountains (top-down layered contour ridges)
+    // 2. Mountains (top-down layered contour ridges)
     for (const m of level.mountains) {
       drawMountain(m, w, h);
     }
 
-    // 4. Queen terraces (concentric stepped paddy basins)
+    // 3. Queen terraces (concentric stepped paddy basins)
     for (const qt of level.queenTerraces) {
       drawQueenTerrace(qt, w, h);
     }
 
-    // 5. Winding water channels / irrigation streams
+    // 4. Winding water channels / irrigation streams
     for (const ch of level.channels) {
       drawWaterChannel(ch, w, h);
     }
+
+    // 5. Interactive square grid overlay with distinguishable terrain cells
+    drawContourGrid(w, h);
 
     // 6. Water ripples
     drawRipples();
@@ -378,22 +488,22 @@
   }
 
   function drawContourGrid(w, h) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(180, 212, 180, 0.06)';
-    ctx.lineWidth = 1;
     const step = game.gridStep;
-    for (let x = step; x < w; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
+    ctx.save();
+    ctx.lineWidth = 1;
+
+    for (let r = 0; r < game.gridRows; r++) {
+      const row = game.gridCells[r];
+      for (let c = 0; c < game.gridCols; c++) {
+        const cell = row[c];
+        const style = TERRAIN[cell.terrain];
+        ctx.fillStyle = style.fill;
+        ctx.fillRect(cell.x, cell.y, step, step);
+        ctx.strokeStyle = style.border;
+        ctx.strokeRect(cell.x + 0.5, cell.y + 0.5, step - 1, step - 1);
+      }
     }
-    for (let y = step; y < h; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
+
     ctx.restore();
   }
 
@@ -661,8 +771,10 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Coordinate badge next to the cursor
-    const label = `${gx}, ${gy}`;
+    // Coordinate & terrain badge next to the cursor
+    const cell = getCellAt(x, y);
+    const terrainLabel = cell ? TERRAIN[cell.terrain].label : '';
+    const label = terrainLabel ? `${gx}, ${gy} · ${terrainLabel}` : `${gx}, ${gy}`;
     ctx.font = '600 11px system-ui, -apple-system, sans-serif';
     const textW = ctx.measureText(label).width;
     const badgeX = Math.min(game.width - textW - 18, x + 16);
