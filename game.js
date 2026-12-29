@@ -51,6 +51,8 @@
   // Scale factor converting canvas px^2 to approximate terrace m^2
   const SQ_METERS_PER_PX = 0.04;
   const TARGET_TOLERANCE = 0.15; // ±15% accuracy window
+  const MIRROR_STEP_DEG = 44;
+  const MIRROR_STEP_RAD = (MIRROR_STEP_DEG * Math.PI) / 180;
 
   // Shared top-down palette to keep both levels visually consistent
   const PALETTE = {
@@ -108,6 +110,15 @@
           { x: 1.02, y: 0.66 },
         ],
       ],
+      switches: [
+        { id: 'S1', x: 0.28, y: 0.34, mirrors: ['M1', 'M2'] },
+        { id: 'S2', x: 0.72, y: 0.52, mirrors: ['M2', 'M3'] },
+      ],
+      mirrors: [
+        { id: 'M1', x: 0.4, y: 0.26 },
+        { id: 'M2', x: 0.58, y: 0.48 },
+        { id: 'M3', x: 0.78, y: 0.7 },
+      ],
     },
     {
       name: 'Level 2',
@@ -138,6 +149,15 @@
           { x: 0.8, y: 0.74 },
           { x: 0.86, y: 1.02 },
         ],
+      ],
+      switches: [
+        { id: 'S1', x: 0.34, y: 0.46, mirrors: ['M1', 'M2'] },
+        { id: 'S2', x: 0.66, y: 0.38, mirrors: ['M2', 'M3'] },
+      ],
+      mirrors: [
+        { id: 'M1', x: 0.26, y: 0.28 },
+        { id: 'M2', x: 0.5, y: 0.62 },
+        { id: 'M3', x: 0.76, y: 0.64 },
       ],
     },
   ];
@@ -181,6 +201,8 @@
     rain: [],
     ripples: [],
     clouds: [],
+    switches: [],
+    mirrors: [],
   };
 
   // ---------------------------------------------------------------------------
@@ -198,6 +220,7 @@
 
     game.gridStep = Math.max(48, Math.min(84, Math.floor(game.width / 18)));
     buildGrid();
+    buildMirrorsAndSwitches();
     game.planimeter.poleX = game.width * 0.14;
     game.planimeter.poleY = game.height * 0.5;
     if (game.pointer.x === 0 && game.pointer.y === 0) {
@@ -321,6 +344,56 @@
     return 'meadow';
   }
 
+  function buildMirrorsAndSwitches() {
+    const level = LEVELS[game.levelIndex];
+    const w = game.width;
+    const h = game.height;
+
+    game.mirrors = (level.mirrors || []).map((m) => ({
+      id: m.id,
+      x: m.x * w,
+      y: m.y * h,
+      angleDeg: 0,
+      targetAngleRad: 0,
+      currentAngleRad: 0,
+      pulse: 0,
+    }));
+
+    game.switches = (level.switches || []).map((s) => ({
+      id: s.id,
+      x: s.x * w,
+      y: s.y * h,
+      mirrors: s.mirrors,
+      on: false,
+      pulse: 0,
+    }));
+  }
+
+  function activateSwitch(sw) {
+    sw.on = !sw.on;
+    sw.pulse = 1;
+    spawnRipple(sw.x, sw.y, 34);
+
+    for (const mirrorId of sw.mirrors) {
+      const m = game.mirrors.find((item) => item.id === mirrorId);
+      if (m) {
+        m.angleDeg = (m.angleDeg + MIRROR_STEP_DEG) % 360;
+        m.targetAngleRad += MIRROR_STEP_RAD;
+        m.pulse = 1;
+        spawnRipple(m.x, m.y, 30);
+      }
+    }
+  }
+
+  function getSwitchAt(x, y) {
+    for (const sw of game.switches) {
+      if (Math.hypot(x - sw.x, y - sw.y) <= 22) {
+        return sw;
+      }
+    }
+    return null;
+  }
+
   function buildGrid() {
     const step = game.gridStep;
     const level = LEVELS[game.levelIndex];
@@ -401,7 +474,10 @@
     levelCards.forEach((card, i) => {
       card.classList.toggle('selected', i === game.levelIndex);
     });
-    if (game.width > 0) buildGrid();
+    if (game.width > 0) {
+      buildGrid();
+      buildMirrorsAndSwitches();
+    }
     clearPins();
   }
 
@@ -567,6 +643,16 @@
       updatePlanimeter(dt);
     }
 
+    // Smoothly rotate mirror panels toward their target angle (44° per switch)
+    const mirrorEase = 1 - Math.exp(-9 * dt);
+    for (const m of game.mirrors) {
+      m.currentAngleRad += (m.targetAngleRad - m.currentAngleRad) * mirrorEase;
+      m.pulse = Math.max(0, m.pulse - dt * 2.2);
+    }
+    for (const sw of game.switches) {
+      sw.pulse = Math.max(0, sw.pulse - dt * 2.4);
+    }
+
     // Drift top-down cloud shadows & wisps
     for (const c of game.clouds) {
       c.x += c.speed * dt;
@@ -635,6 +721,113 @@
 
     pm.lastX = tx;
     pm.lastY = ty;
+  }
+
+  function drawMirrorsAndSwitches() {
+    ctx.save();
+
+    // Signal conduits linking each switch to its connected mirrors
+    for (const sw of game.switches) {
+      for (const mirrorId of sw.mirrors) {
+        const m = game.mirrors.find((item) => item.id === mirrorId);
+        if (!m) continue;
+        ctx.beginPath();
+        ctx.moveTo(sw.x, sw.y);
+        ctx.lineTo(m.x, m.y);
+        ctx.strokeStyle = sw.pulse > 0.05
+          ? 'rgba(168, 232, 224, 0.7)'
+          : 'rgba(229, 198, 131, 0.28)';
+        ctx.lineWidth = sw.pulse > 0.05 ? 2.4 : 1.4;
+        ctx.setLineDash([5, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // Mirror panels
+    for (const m of game.mirrors) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+
+      if (m.pulse > 0.01) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 26 + (1 - m.pulse) * 14, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(176, 238, 232, ${m.pulse * 0.6})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      ctx.rotate(m.currentAngleRad);
+
+      // Brass mirror backing frame
+      ctx.fillStyle = '#20382e';
+      ctx.strokeStyle = '#e5c683';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-24, -6, 48, 12, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Reflective glass strip
+      ctx.fillStyle = '#a8e6e2';
+      ctx.beginPath();
+      ctx.roundRect(-20, -2.5, 40, 5, 2);
+      ctx.fill();
+
+      // Pivot bolt
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#f3e1b5';
+      ctx.fill();
+
+      ctx.restore();
+
+      // Angle badge below mirror
+      const label = `${m.angleDeg}°`;
+      ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(20, 39, 32, 0.82)';
+      ctx.fillRect(m.x - tw * 0.5 - 4, m.y + 18, tw + 8, 14);
+      ctx.fillStyle = '#d7f4f0';
+      ctx.fillText(label, m.x - tw * 0.5, m.y + 28.5);
+    }
+
+    // Interactive switches
+    for (const sw of game.switches) {
+      ctx.save();
+      ctx.translate(sw.x, sw.y);
+
+      if (sw.pulse > 0.01) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 20 + (1 - sw.pulse) * 16, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(240, 216, 163, ${sw.pulse * 0.65})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fillStyle = sw.on ? '#2c6b66' : '#1b3329';
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = sw.on ? '#a8e6e2' : '#e5c683';
+      ctx.stroke();
+
+      // Switch toggle dot
+      ctx.beginPath();
+      ctx.arc(sw.on ? 4.5 : -4.5, 0, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#f3f6f1';
+      ctx.fill();
+
+      // Switch label
+      ctx.font = '700 9px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f0d8a3';
+      ctx.fillText(sw.id, 0, -22);
+      ctx.restore();
+    }
+
+    ctx.restore();
   }
 
   function drawPlanimeterMechanism() {
@@ -777,7 +970,8 @@
     // 7. Drifting top-down cloud shadows & soft wisps
     drawClouds();
 
-    // 8. Survey polygon, terrace-sluice planimeter mechanism & reticle
+    // 8. Mirror panels, interactive switches, survey polygon, planimeter & reticle
+    drawMirrorsAndSwitches();
     if (game.state !== STATE.TITLE) {
       drawSurveyPolygon();
       drawPlanimeterMechanism();
@@ -1155,6 +1349,11 @@
 
   canvas.addEventListener('pointermove', (e) => {
     const pos = getCanvasCoords(e);
+    const sw = getSwitchAt(pos.x, pos.y);
+    if (sw) {
+      activateSwitch(sw);
+      return;
+    }
     const clamped = clampToPlayableGrid(pos.x, pos.y);
     game.pointer.targetX = clamped.x;
     game.pointer.targetY = clamped.y;
@@ -1185,6 +1384,11 @@
       return;
     }
     const pos = getCanvasCoords(e);
+    const sw = getSwitchAt(pos.x, pos.y);
+    if (sw) {
+      activateSwitch(sw);
+      return;
+    }
     const clamped = clampToPlayableGrid(pos.x, pos.y);
     game.pointer.targetX = clamped.x;
     game.pointer.targetY = clamped.y;
@@ -1215,6 +1419,9 @@
       else if (game.state === STATE.PAUSED) setState(STATE.PLAYING);
     } else if ((e.key === 'c' || e.key === 'C') && game.state === STATE.PLAYING) {
       clearPins();
+    } else if ((e.key === 'e' || e.key === 'E') && game.state === STATE.PLAYING && !e.repeat) {
+      const sw = getSwitchAt(game.pointer.x, game.pointer.y);
+      if (sw) activateSwitch(sw);
     } else if ((e.key === ' ' || e.key === 'Enter') && game.state === STATE.PLAYING && !e.repeat) {
       game.pointer.active = true;
       placePin(game.pointer.x, game.pointer.y);
