@@ -723,6 +723,82 @@
     pm.lastY = ty;
   }
 
+  function reflectVector(dx, dy, mirrorAngleRad) {
+    // Normal vector perpendicular to mirror surface orientation
+    const nx = -Math.sin(mirrorAngleRad);
+    const ny = Math.cos(mirrorAngleRad);
+    const dot = dx * nx + dy * ny;
+    return {
+      dx: dx - 2 * dot * nx,
+      dy: dy - 2 * dot * ny,
+    };
+  }
+
+  function drawWaterFlowStreams() {
+    if (game.mirrors.length === 0) return;
+    const first = game.mirrors[0];
+    const startX = game.width * 0.14;
+    const startY = game.height * 0.04;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawStreamSegment = (x1, y1, x2, y2) => {
+      // Soft aqua glow
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = 'rgba(88, 188, 194, 0.34)';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      // Core water flow
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.strokeStyle = 'rgba(168, 236, 234, 0.85)';
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([12, 16]);
+      ctx.lineDashOffset = -game.time * 90;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    // Incoming spring stream -> first mirror
+    drawStreamSegment(startX, startY, first.x, first.y);
+
+    // Reflect water flow sequentially using each mirror's live currentAngleRad
+    let curX = first.x;
+    let curY = first.y;
+    let dirLen = Math.hypot(first.x - startX, first.y - startY) || 1;
+    let dirX = (first.x - startX) / dirLen;
+    let dirY = (first.y - startY) / dirLen;
+
+    for (let i = 0; i < game.mirrors.length; i++) {
+      const m = game.mirrors[i];
+      const refl = reflectVector(dirX, dirY, m.currentAngleRad);
+      const rLen = Math.hypot(refl.dx, refl.dy) || 1;
+      dirX = refl.dx / rLen;
+      dirY = refl.dy / rLen;
+
+      // Splash glow at mirror contact point
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 7 + Math.sin(game.time * 8 + i) * 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(186, 244, 242, 0.45)';
+      ctx.fill();
+
+      const segLen = Math.min(game.width, game.height) * 0.42;
+      const nextX = clamp(m.x + dirX * segLen, 0, game.width);
+      const nextY = clamp(m.y + dirY * segLen, 0, game.height);
+      drawStreamSegment(curX, curY, nextX, nextY);
+      curX = nextX;
+      curY = nextY;
+    }
+
+    ctx.restore();
+  }
+
   function drawMirrorsAndSwitches() {
     ctx.save();
 
@@ -970,7 +1046,8 @@
     // 7. Drifting top-down cloud shadows & soft wisps
     drawClouds();
 
-    // 8. Mirror panels, interactive switches, survey polygon, planimeter & reticle
+    // 8. Mirror panels, redirected water flow, interactive switches, survey polygon, planimeter & reticle
+    drawWaterFlowStreams();
     drawMirrorsAndSwitches();
     if (game.state !== STATE.TITLE) {
       drawSurveyPolygon();
