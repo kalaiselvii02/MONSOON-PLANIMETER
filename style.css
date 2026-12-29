@@ -393,6 +393,49 @@ body {
 .swatch-mountain { background: rgba(112, 130, 118, 0.9); }
 .swatch-meadow { background: rgba(44, 85, 59, 0.9); }
 
+/* Monsoon Runoff Indicator */
+.hud-runoff {
+  gap: 8px;
+}
+
+.runoff-track {
+  width: 64px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.runoff-fill {
+  height: 100%;
+  width: 20%;
+  border-radius: 999px;
+  background: #58b8bd;
+  transition: width 0.18s linear, background-color 0.25s ease;
+}
+
+.hud-runoff.warning {
+  border-color: rgba(240, 196, 98, 0.72);
+}
+
+.hud-runoff.warning .runoff-fill {
+  background: #f0c462;
+}
+
+.hud-runoff.danger {
+  border-color: rgba(235, 110, 96, 0.88);
+  animation: runoffPulse 0.75s ease-in-out infinite alternate;
+}
+
+.hud-runoff.danger .runoff-fill {
+  background: #eb6e60;
+}
+
+@keyframes runoffPulse {
+  from { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); }
+  to { box-shadow: 0 0 18px rgba(235, 110, 96, 0.55); }
+}
+
 /* Result Feedback */
 .result-panel.success {
   border-color: rgba(126, 214, 146, 0.72);
