@@ -420,6 +420,13 @@ body {
   }
 }
 
+.hud-pill.hud-highlight {
+  border-color: #f8e6b8;
+  box-shadow: 0 0 18px rgba(240, 216, 163, 0.52);
+  transform: translateY(-1px);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+
 /* Monsoon Runoff Indicator */
 .hud-runoff {
   gap: 8px;

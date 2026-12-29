@@ -208,6 +208,7 @@
     waterFlowOffset: 0,
     runoffLevel: 0.2,
     runoffPhase: 0,
+    hasMovedCursor: false,
   };
 
   // ---------------------------------------------------------------------------
@@ -556,15 +557,39 @@
       cursorPosEl.textContent = `${gx}, ${gy}`;
     }
     if (guideBanner && LEVELS[game.levelIndex].guided) {
-      if (game.pins.length === 0) {
-        guideBanner.textContent = 'Step 1: Click or press Space on a glowing corner to begin tracing.';
+      const cursorPill = cursorPosEl?.closest('.hud-pill');
+      const pinPill = pinCountEl?.closest('.hud-pill');
+      const areaPill = areaValueEl?.closest('.hud-pill');
+      const targetPill = targetValueEl?.closest('.hud-pill');
+      [cursorPill, pinPill, areaPill, targetPill].forEach((el) =>
+        el?.classList.remove('hud-highlight')
+      );
+
+      if (!game.hasMovedCursor && game.pins.length === 0) {
+        guideBanner.textContent =
+          'Step 1/4 · Move: Use Arrow keys (WASD) or the mouse to glide across the grid.';
+        cursorPill?.classList.add('hud-highlight');
+      } else if (game.pins.length === 0) {
+        guideBanner.textContent =
+          'Step 2/4 · Trace: Click or press Space on a glowing corner to drop your first pin.';
+        pinPill?.classList.add('hud-highlight');
       } else if (game.pins.length < 3) {
-        guideBanner.textContent = `Step 2: Place ${3 - game.pins.length} more pin${3 - game.pins.length === 1 ? '' : 's'} along the dashed guide.`;
+        guideBanner.textContent =
+          `Step 3/4 · Trace: Place ${3 - game.pins.length} more pin${3 - game.pins.length === 1 ? '' : 's'} along the dashed guide.`;
+        pinPill?.classList.add('hud-highlight');
       } else if (!game.loopClosed) {
-        guideBanner.textContent = 'Step 3: Close the loop back on your first pin to measure the plot!';
+        guideBanner.textContent =
+          'Step 4/4 · Calculate: Close the loop back on Pin 1 to calculate area & match the Target!';
+        areaPill?.classList.add('hud-highlight');
+        targetPill?.classList.add('hud-highlight');
       } else {
-        guideBanner.textContent = 'Great! Territory enclosed.';
+        guideBanner.textContent = 'Great! Territory enclosed & area calculated.';
+        areaPill?.classList.add('hud-highlight');
       }
+    } else if (guideBanner) {
+      document
+        .querySelectorAll('.hud-pill.hud-highlight')
+        .forEach((el) => el.classList.remove('hud-highlight'));
     }
   }
 
@@ -659,6 +684,7 @@
         game.pointer.targetY = next.y;
         game.pointer.active = true;
         game.pointer.inputMode = 'keyboard';
+        game.hasMovedCursor = true;
       }
 
       // Smoothly interpolate cursor toward clamped target inside playable grid
@@ -1581,6 +1607,7 @@
     game.pointer.targetY = clamped.y;
     game.pointer.active = true;
     game.pointer.inputMode = 'mouse';
+    if (game.state === STATE.PLAYING) game.hasMovedCursor = true;
 
     // Smooth click-and-drag boundary tracing across cells
     if (game.state === STATE.PLAYING && game.pointer.isDragging && !game.loopClosed) {
