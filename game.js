@@ -9,7 +9,11 @@
   const terrainLegend = document.getElementById('terrain-legend');
   const guideBanner = document.getElementById('guide-banner');
   const areaValueEl = document.getElementById('area-value');
+  const stageValueEl = document.getElementById('stage-value');
   const targetValueEl = document.getElementById('target-value');
+  const progressFill = document.getElementById('progress-fill');
+  const progressValueEl = document.getElementById('progress-value');
+  const warningToast = document.getElementById('warning-toast');
   const cellCountEl = document.getElementById('cell-count');
   const pinCountEl = document.getElementById('pin-count');
   const cursorPosEl = document.getElementById('cursor-pos');
@@ -618,9 +622,17 @@
   function updateHUD() {
     const areaM2 = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
     const targetM2 = LEVELS[game.levelIndex].targetArea;
+    if (stageValueEl) {
+      stageValueEl.textContent = `L${game.levelIndex + 1}`;
+    }
     areaValueEl.textContent = `${areaM2.toFixed(1)} m²`;
     if (targetValueEl) {
       targetValueEl.textContent = `${targetM2.toFixed(1)} m²`;
+    }
+    if (progressFill && progressValueEl) {
+      const pct = Math.min(100, Math.round((areaM2 / targetM2) * 100));
+      progressFill.style.width = `${pct}%`;
+      progressValueEl.textContent = `${pct}%`;
     }
     if (cellCountEl) {
       cellCountEl.textContent = String(game.enclosedCells.length);
@@ -1615,6 +1627,15 @@
     runoffValueEl.textContent = `${pct}%`;
     runoffPill.classList.toggle('warning', game.runoffLevel >= 0.6 && game.runoffLevel < 0.85);
     runoffPill.classList.toggle('danger', game.runoffLevel >= 0.85);
+    if (warningToast) {
+      const showWarn = game.state === STATE.PLAYING && game.runoffLevel >= 0.6;
+      warningToast.classList.toggle('hidden', !showWarn);
+      const isDanger = game.runoffLevel >= 0.85;
+      warningToast.classList.toggle('danger', isDanger);
+      warningToast.textContent = isDanger
+        ? 'Flood Peak! Avoid Channel Cells'
+        : 'Runoff Rising — Watch Channel Overflow';
+    }
   }
 
   function drawRunoffWarning() {

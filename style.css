@@ -454,6 +454,54 @@ body {
   transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
 }
 
+/* Progress Bar Pill */
+.hud-progress {
+  gap: 8px;
+}
+
+.progress-track {
+  width: 58px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #74b87e, #e5c683);
+  transition: width 0.2s ease;
+}
+
+/* Non-blocking Warning Toast */
+.warning-toast {
+  position: absolute;
+  top: clamp(58px, 7.5vw, 70px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff3dc;
+  background: rgba(94, 62, 22, 0.88);
+  border: 1px solid rgba(240, 196, 98, 0.72);
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.warning-toast.danger {
+  color: #ffece9;
+  background: rgba(110, 34, 28, 0.9);
+  border-color: rgba(235, 110, 96, 0.9);
+}
+
 /* Monsoon Runoff Indicator */
 .hud-runoff {
   gap: 8px;

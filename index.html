@@ -14,12 +14,23 @@
     <header id="hud" class="hud hidden" aria-live="polite">
       <div class="hud-group">
         <div class="hud-pill">
+          <span class="hud-label">Stage</span>
+          <span id="stage-value" class="hud-value">L1</span>
+        </div>
+        <div class="hud-pill">
           <span class="hud-label">Area</span>
           <span id="area-value" class="hud-value">0.0 m²</span>
         </div>
         <div class="hud-pill">
           <span class="hud-label">Target</span>
-          <span id="target-value" class="hud-value">240.0 m²</span>
+          <span id="target-value" class="hud-value">220.0 m²</span>
+        </div>
+        <div class="hud-pill hud-progress">
+          <span class="hud-label">Progress</span>
+          <div class="progress-track" aria-hidden="true">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+          <span id="progress-value" class="hud-value">0%</span>
         </div>
         <div class="hud-pill">
           <span class="hud-label">Cells</span>
@@ -34,7 +45,7 @@
           <span id="cursor-pos" class="hud-value">0, 0</span>
         </div>
         <div class="hud-pill hud-runoff" id="runoff-pill">
-          <span class="hud-label">Runoff</span>
+          <span class="hud-label">Water</span>
           <div class="runoff-track" aria-hidden="true">
             <div id="runoff-fill" class="runoff-fill"></div>
           </div>
@@ -48,6 +59,11 @@
         <button id="btn-pause" class="hud-btn" type="button" title="Pause game">Pause</button>
       </div>
     </header>
+
+    <!-- Non-blocking Runoff Warning Toast -->
+    <div id="warning-toast" class="warning-toast hidden" role="status" aria-live="polite">
+      Runoff Rising — Watch Channel Overflow
+    </div>
 
     <!-- Bottom-left Terrain Legend (visible during gameplay) -->
     <aside id="terrain-legend" class="legend hidden" aria-label="Terrain legend">
