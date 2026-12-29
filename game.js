@@ -45,6 +45,7 @@
   const levelCards = Array.from(document.querySelectorAll('.level-card'));
   const btnSound = document.getElementById('btn-sound');
   const btnLevel = document.getElementById('btn-level');
+  const btnHudRestart = document.getElementById('btn-hud-restart');
   const btnPause = document.getElementById('btn-pause');
   const btnResume = document.getElementById('btn-resume');
   const btnRestart = document.getElementById('btn-restart');
@@ -651,6 +652,8 @@
         'Activate at least one switch (click or press E) to align the mirror water channels first.';
     }
 
+    btnResultNext.textContent =
+      game.levelIndex === LEVELS.length - 1 ? 'Replay Level 1' : 'Next Level';
     btnResultNext.classList.toggle('hidden', !passed);
     setState(STATE.RESULT);
   }
@@ -1965,6 +1968,9 @@
       else if (game.state === STATE.PAUSED) setState(STATE.PLAYING);
     } else if ((e.key === 'c' || e.key === 'C') && game.state === STATE.PLAYING) {
       clearPins();
+    } else if ((e.key === 'r' || e.key === 'R') && game.state !== STATE.TITLE && !e.repeat) {
+      resetLevelState();
+      setState(STATE.PLAYING);
     } else if ((e.key === 'e' || e.key === 'E') && game.state === STATE.PLAYING && !e.repeat) {
       const sw = getSwitchAt(game.pointer.x, game.pointer.y);
       if (sw) activateSwitch(sw);
@@ -2028,6 +2034,13 @@
     resetLevelState();
     setState(STATE.PLAYING);
   });
+
+  if (btnHudRestart) {
+    btnHudRestart.addEventListener('click', () => {
+      resetLevelState();
+      setState(STATE.PLAYING);
+    });
+  }
 
   btnClear.addEventListener('click', clearPins);
 
