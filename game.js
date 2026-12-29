@@ -145,6 +145,17 @@
     pins: [],
     loopClosed: false,
     enclosedCells: [],
+    planimeter: {
+      poleX: 0,
+      poleY: 0,
+      elbowX: 0,
+      elbowY: 0,
+      wheelAngle: 0,
+      rollerAngle: 0,
+      lastX: 0,
+      lastY: 0,
+      wheelSpeed: 0,
+    },
     rain: [],
     ripples: [],
     clouds: [],
@@ -165,6 +176,8 @@
 
     game.gridStep = Math.max(48, Math.min(84, Math.floor(game.width / 18)));
     buildGrid();
+    game.planimeter.poleX = game.width * 0.14;
+    game.planimeter.poleY = game.height * 0.5;
     if (game.pointer.x === 0 && game.pointer.y === 0) {
       game.pointer.x = game.width * 0.5;
       game.pointer.y = game.height * 0.5;
@@ -172,6 +185,8 @@
       game.pointer.x = clamp(game.pointer.x, 0, game.width);
       game.pointer.y = clamp(game.pointer.y, 0, game.height);
     }
+    game.planimeter.lastX = game.pointer.x;
+    game.planimeter.lastY = game.pointer.y;
 
     seedAtmosphere();
   }
@@ -469,6 +484,9 @@
         game.pointer.inputMode = 'keyboard';
         updateHUD();
       }
+
+      // Update terrace-sluice planimeter arm & boundary wheels
+      updatePlanimeter(dt);
     }
 
     // Drift top-down cloud shadows & wisps
@@ -508,6 +526,143 @@
     }
   }
 
+  function updatePlanimeter(dt) {
+    const pm = game.planimeter;
+    const tx = game.pointer.x;
+    const ty = game.pointer.y;
+    const vx = tx - pm.lastX;
+    const vy = ty - pm.lastY;
+    const moveDist = Math.hypot(vx, vy);
+
+    // Two-bar inverse kinematics (pole arm + tracer arm)
+    const armLen = Math.max(game.width, game.height) * 0.52;
+    const dx = tx - pm.poleX;
+    const dy = ty - pm.poleY;
+    const dist = clamp(Math.hypot(dx, dy), 20, armLen * 1.98);
+    const angle = Math.atan2(dy, dx);
+    const cosA = clamp(dist / (2 * armLen), -1, 1);
+    const offset = Math.acos(cosA);
+    pm.elbowX = pm.poleX + Math.cos(angle - offset) * armLen;
+    pm.elbowY = pm.poleY + Math.sin(angle - offset) * armLen;
+
+    // Boundary wheel integrates displacement perpendicular to tracer arm
+    const armAngle = Math.atan2(ty - pm.elbowY, tx - pm.elbowX);
+    const perp = -vx * Math.sin(armAngle) + vy * Math.cos(armAngle);
+    const wheelDelta = perp * 0.085;
+    pm.wheelAngle += wheelDelta;
+
+    // Sluice roller wheel rotates directly with total tracing travel
+    pm.rollerAngle += moveDist * 0.09;
+    pm.wheelSpeed = dt > 0 ? Math.min(1, Math.abs(moveDist) / (dt * 420)) : 0;
+
+    pm.lastX = tx;
+    pm.lastY = ty;
+  }
+
+  function drawPlanimeterMechanism() {
+    const pm = game.planimeter;
+    const tx = game.pointer.x;
+    const ty = game.pointer.y;
+
+    ctx.save();
+
+    // Soft arm shadow on the flooded terraces
+    ctx.strokeStyle = 'rgba(10, 22, 16, 0.28)';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pm.poleX + 5, pm.poleY + 7);
+    ctx.lineTo(pm.elbowX + 5, pm.elbowY + 7);
+    ctx.lineTo(tx + 5, ty + 7);
+    ctx.stroke();
+
+    // Brass pole arm & tracer arm
+    ctx.strokeStyle = '#9f7d3d';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(pm.poleX, pm.poleY);
+    ctx.lineTo(pm.elbowX, pm.elbowY);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#e5c683';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(pm.poleX, pm.poleY);
+    ctx.lineTo(pm.elbowX, pm.elbowY);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    // Fixed terrace-sluice anchor pole
+    ctx.beginPath();
+    ctx.arc(pm.poleX, pm.poleY, 15, 0, Math.PI * 2);
+    ctx.fillStyle = '#182924';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#d5b26c';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(pm.poleX, pm.poleY, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f3e1b5';
+    ctx.fill();
+
+    // Elbow hinge + rotating integrating boundary wheel
+    const midX = pm.elbowX + (tx - pm.elbowX) * 0.28;
+    const midY = pm.elbowY + (ty - pm.elbowY) * 0.28;
+    drawRotatingWheel(midX, midY, 13, pm.wheelAngle, 6, '#e5c683', pm.wheelSpeed);
+
+    // Elbow pivot cap
+    ctx.beginPath();
+    ctx.arc(pm.elbowX, pm.elbowY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#203b30';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#f0d8a3';
+    ctx.stroke();
+
+    // Secondary sluice roller wheel near the tracer cursor
+    const nearX = tx - (tx - pm.elbowX) * 0.14;
+    const nearY = ty - (ty - pm.elbowY) * 0.14;
+    drawRotatingWheel(nearX, nearY, 8.5, pm.rollerAngle, 4, '#a8e0d8', pm.wheelSpeed);
+
+    ctx.restore();
+  }
+
+  function drawRotatingWheel(cx, cy, radius, angle, spokes, color, activity) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    // Wheel body
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(20, 39, 32, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+
+    // Rotating spokes
+    ctx.strokeStyle = activity > 0.08 ? '#f8edd0' : color;
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+      ctx.stroke();
+    }
+
+    // Center hub
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f3f6f1';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   // ---------------------------------------------------------------------------
   // Rendering (Clean 2D Top-Down Perspective)
   // ---------------------------------------------------------------------------
@@ -544,9 +699,10 @@
     // 7. Drifting top-down cloud shadows & soft wisps
     drawClouds();
 
-    // 8. Survey polygon & reticle
+    // 8. Survey polygon, terrace-sluice planimeter mechanism & reticle
     if (game.state !== STATE.TITLE) {
       drawSurveyPolygon();
+      drawPlanimeterMechanism();
       drawPointerReticle();
     }
 
