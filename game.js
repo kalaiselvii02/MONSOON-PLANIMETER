@@ -203,6 +203,7 @@
     clouds: [],
     switches: [],
     mirrors: [],
+    waterFlowOffset: 0,
   };
 
   // ---------------------------------------------------------------------------
@@ -606,6 +607,7 @@
     if (game.state === STATE.PAUSED) return;
 
     game.time += dt;
+    game.waterFlowOffset = (game.waterFlowOffset + dt * 0.42) % 1;
 
     // Keyboard boundary-tracing cursor movement
     if (game.state === STATE.PLAYING) {
@@ -792,8 +794,41 @@
       const nextX = clamp(m.x + dirX * segLen, 0, game.width);
       const nextY = clamp(m.y + dirY * segLen, 0, game.height);
       drawStreamSegment(curX, curY, nextX, nextY);
+
+      // Smooth flowing water beads traveling along the redirected stream
+      for (let p = 0; p < 5; p++) {
+        const t = (game.waterFlowOffset + p / 5) % 1;
+        const px = curX + (nextX - curX) * t;
+        const py = curY + (nextY - curY) * t;
+        ctx.beginPath();
+        ctx.arc(px, py, 3, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(232, 252, 250, ${0.85 * Math.sin(t * Math.PI)})`;
+        ctx.fill();
+      }
+
       curX = nextX;
       curY = nextY;
+    }
+
+    // Flowing water droplets along the hillside sluice channels
+    const level = LEVELS[game.levelIndex];
+    for (const ch of level.channels) {
+      if (ch.length < 2) continue;
+      for (let i = 0; i < ch.length - 1; i++) {
+        const ax = ch[i].x * game.width;
+        const ay = ch[i].y * game.height;
+        const bx = ch[i + 1].x * game.width;
+        const by = ch[i + 1].y * game.height;
+        for (let p = 0; p < 3; p++) {
+          const t = (game.waterFlowOffset + p / 3 + i * 0.17) % 1;
+          const px = ax + (bx - ax) * t;
+          const py = ay + (by - ay) * t;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(220, 248, 246, ${0.72 * Math.sin(t * Math.PI)})`;
+          ctx.fill();
+        }
+      }
     }
 
     ctx.restore();
