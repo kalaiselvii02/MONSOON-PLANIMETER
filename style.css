@@ -393,6 +393,34 @@ body {
 .swatch-mountain { background: rgba(112, 130, 118, 0.9); }
 .swatch-meadow { background: rgba(44, 85, 59, 0.9); }
 
+/* Result Feedback */
+.result-panel.success {
+  border-color: rgba(126, 214, 146, 0.72);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(126, 214, 146, 0.25);
+}
+
+.result-panel.failure {
+  border-color: rgba(235, 138, 114, 0.7);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(235, 138, 114, 0.22);
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.stat-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: rgba(14, 28, 22, 0.6);
+  border: 1px solid rgba(213, 178, 108, 0.22);
+  border-radius: 12px;
+}
+
 @media (max-width: 520px) {
   .hud {
     flex-wrap: wrap;
