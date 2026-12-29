@@ -572,6 +572,10 @@
 
   function setState(nextState) {
     game.state = nextState;
+    if (nextState !== STATE.PLAYING) {
+      game.keys.clear();
+      game.pointer.isDragging = false;
+    }
     overlayTitle.classList.toggle('hidden', nextState !== STATE.TITLE);
     overlayPause.classList.toggle('hidden', nextState !== STATE.PAUSED);
     overlayResult.classList.toggle('hidden', nextState !== STATE.RESULT);
@@ -2008,8 +2012,20 @@
   btnPause.addEventListener('click', () => setState(STATE.PAUSED));
   btnResume.addEventListener('click', () => setState(STATE.PLAYING));
 
-  btnRestart.addEventListener('click', () => {
+  function resetLevelState() {
     clearPins();
+    game.runoffPhase = 0;
+    game.runoffLevel = 0.2;
+    game.hasMovedCursor = false;
+    game.keys.clear();
+    game.pointer.isDragging = false;
+    buildMirrorsAndSwitches();
+    updateRunoffHUD();
+    updateHUD();
+  }
+
+  btnRestart.addEventListener('click', () => {
+    resetLevelState();
     setState(STATE.PLAYING);
   });
 
@@ -2017,11 +2033,14 @@
 
   btnResultRetry.addEventListener('click', () => {
     clearPins();
+    game.keys.clear();
+    game.pointer.isDragging = false;
     setState(STATE.PLAYING);
   });
 
   btnResultNext.addEventListener('click', () => {
     setLevel(game.levelIndex + 1);
+    resetLevelState();
     setState(STATE.PLAYING);
   });
 
