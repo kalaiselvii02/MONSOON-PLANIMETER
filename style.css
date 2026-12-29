@@ -393,6 +393,33 @@ body {
 .swatch-mountain { background: rgba(112, 130, 118, 0.9); }
 .swatch-meadow { background: rgba(44, 85, 59, 0.9); }
 
+/* Beginner Guide Banner */
+.guide-banner {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(14px, 2.5vw, 24px);
+  transform: translateX(-50%);
+  max-width: min(92vw, 520px);
+  padding: 9px 18px;
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--mist-light);
+  background: rgba(20, 44, 34, 0.88);
+  border: 1px solid rgba(229, 198, 131, 0.52);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  z-index: 12;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .guide-banner {
+    bottom: 60px;
+  }
+}
+
 /* Monsoon Runoff Indicator */
 .hud-runoff {
   gap: 8px;
