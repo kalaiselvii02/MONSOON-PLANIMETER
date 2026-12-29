@@ -43,6 +43,7 @@
   const menuLevels = document.getElementById('menu-levels');
   const selectedLevelTag = document.getElementById('selected-level-tag');
   const levelCards = Array.from(document.querySelectorAll('.level-card'));
+  const btnSound = document.getElementById('btn-sound');
   const btnLevel = document.getElementById('btn-level');
   const btnPause = document.getElementById('btn-pause');
   const btnResume = document.getElementById('btn-resume');
@@ -216,6 +217,7 @@
     },
     rain: [],
     ripples: [],
+    particles: [],
     clouds: [],
     switches: [],
     mirrors: [],
@@ -224,7 +226,123 @@
     runoffPhase: 0,
     hasMovedCursor: false,
     level2Unlocked: false,
+    muted: false,
   };
+
+  // ---------------------------------------------------------------------------
+  // Lightweight Web Audio API Sound Engine (No external audio files needed)
+  // ---------------------------------------------------------------------------
+  const audio = {
+    ctx: null,
+    masterGain: null,
+    ambientGain: null,
+    chimeTimer: 0,
+  };
+
+  function ensureAudio() {
+    if (audio.ctx) {
+      if (audio.ctx.state === 'suspended') audio.ctx.resume();
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    audio.ctx = new AudioCtx();
+    audio.masterGain = audio.ctx.createGain();
+    audio.masterGain.gain.value = game.muted ? 0 : 0.45;
+    audio.masterGain.connect(audio.ctx.destination);
+
+    // Gentle filtered monsoon rain ambience
+    const bufferSize = audio.ctx.sampleRate * 2;
+    const buffer = audio.ctx.createBuffer(1, bufferSize, audio.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.25;
+    }
+    const rainNoise = audio.ctx.createBufferSource();
+    rainNoise.buffer = buffer;
+    rainNoise.loop = true;
+
+    const filter = audio.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 680;
+
+    audio.ambientGain = audio.ctx.createGain();
+    audio.ambientGain.gain.value = 0.08;
+
+    rainNoise.connect(filter);
+    filter.connect(audio.ambientGain);
+    audio.ambientGain.connect(audio.masterGain);
+    rainNoise.start();
+  }
+
+  function playTone(freq, duration = 0.16, type = 'sine', volume = 0.18, delay = 0) {
+    if (game.muted) return;
+    ensureAudio();
+    if (!audio.ctx) return;
+
+    const now = audio.ctx.currentTime + delay;
+    const osc = audio.ctx.createOscillator();
+    const gain = audio.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(audio.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function sfxTracePin() {
+    playTone(520 + game.pins.length * 28, 0.12, 'triangle', 0.16);
+  }
+
+  function sfxSwitchActivate() {
+    playTone(340, 0.12, 'square', 0.06);
+    playTone(510, 0.22, 'triangle', 0.16, 0.05);
+  }
+
+  function sfxVictory() {
+    const notes = [392, 493.88, 587.33, 783.99];
+    notes.forEach((n, i) => playTone(n, 0.36, 'triangle', 0.18, i * 0.1));
+  }
+
+  function sfxFailure() {
+    playTone(260, 0.22, 'sine', 0.16, 0);
+    playTone(210, 0.3, 'sine', 0.16, 0.14);
+  }
+
+  function toggleMute() {
+    game.muted = !game.muted;
+    if (audio.masterGain && audio.ctx) {
+      audio.masterGain.gain.setTargetAtTime(game.muted ? 0 : 0.45, audio.ctx.currentTime, 0.04);
+    }
+    if (!game.muted) ensureAudio();
+    if (btnSound) {
+      btnSound.textContent = game.muted ? 'Muted' : 'Sound On';
+    }
+  }
+
+  function spawnParticles(x, y, color = '#f0d8a3', count = 10) {
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const speed = 45 + Math.random() * 90;
+      game.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        size: 2 + Math.random() * 2.5,
+        color,
+      });
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Responsive Canvas Setup
@@ -394,6 +512,8 @@
     sw.on = !sw.on;
     sw.pulse = 1;
     spawnRipple(sw.x, sw.y, 34);
+    spawnParticles(sw.x, sw.y, '#a8e6e2', 12);
+    sfxSwitchActivate();
 
     for (const mirrorId of sw.mirrors) {
       const m = game.mirrors.find((item) => item.id === mirrorId);
@@ -402,6 +522,7 @@
         m.targetAngleRad += MIRROR_STEP_RAD;
         m.pulse = 1;
         spawnRipple(m.x, m.y, 30);
+        spawnParticles(m.x, m.y, '#f0d8a3', 8);
       }
     }
   }
@@ -485,14 +606,16 @@
     void resultPanel.offsetWidth; // restart animation cleanly
     if (passed) {
       resultPanel.classList.add('victory-anim');
-      // Celebratory ripple burst on canvas
+      sfxVictory();
+      // Celebratory ripple & particle burst on canvas
       for (let i = 0; i < 5; i++) {
-        spawnRipple(
-          game.width * (0.3 + i * 0.1),
-          game.height * (0.45 + (i % 2) * 0.1),
-          50 + i * 14
-        );
+        const bx = game.width * (0.3 + i * 0.1);
+        const by = game.height * (0.45 + (i % 2) * 0.1);
+        spawnRipple(bx, by, 50 + i * 14);
+        spawnParticles(bx, by, i % 2 === 0 ? '#f0d8a3' : '#a8e6e2', 12);
       }
+    } else {
+      sfxFailure();
     }
 
     const justUnlockedLevel2 = passed && game.levelIndex === 0 && !game.level2Unlocked;
@@ -728,6 +851,8 @@
 
     game.pins.push({ x: px, y: py });
     spawnRipple(px, py, 28);
+    spawnParticles(px, py, '#e5c683', 7);
+    sfxTracePin();
     updateHUD();
   }
 
@@ -837,6 +962,30 @@
         game.height * (0.18 + Math.random() * 0.64),
         10 + Math.random() * 14
       );
+    }
+
+    // Subtle ambient pentatonic chime while playing
+    if (game.state === STATE.PLAYING && !game.muted && audio.ctx) {
+      audio.chimeTimer += dt;
+      if (audio.chimeTimer >= 3.2) {
+        audio.chimeTimer = 0;
+        const scale = [261.63, 293.66, 329.63, 392, 440, 523.25];
+        const note = scale[Math.floor(Math.random() * scale.length)];
+        playTone(note, 0.9, 'sine', 0.045);
+      }
+    }
+
+    // Update burst particles
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const p = game.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= dt;
+      if (p.life <= 0) {
+        game.particles.splice(i, 1);
+      }
     }
 
     for (let i = game.ripples.length - 1; i >= 0; i--) {
@@ -1290,7 +1439,8 @@
       drawPointerReticle();
     }
 
-    // 9. Monsoon rain & runoff warning overlay
+    // 9. Burst particles, monsoon rain & runoff warning overlay
+    drawParticles();
     drawRain();
     drawRunoffWarning();
   }
@@ -1685,6 +1835,19 @@
     ctx.restore();
   }
 
+  function drawParticles() {
+    ctx.save();
+    for (const p of game.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawRain() {
     ctx.save();
     ctx.lineCap = 'round';
@@ -1812,9 +1975,14 @@
   });
 
   function startSurvey() {
+    ensureAudio();
     clearPins();
     showMenuView('main');
     setState(STATE.PLAYING);
+  }
+
+  if (btnSound) {
+    btnSound.addEventListener('click', toggleMute);
   }
 
   btnStart.addEventListener('click', startSurvey);
