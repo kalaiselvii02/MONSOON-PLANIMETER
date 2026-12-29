@@ -11,6 +11,17 @@
   const overlayTitle = document.getElementById('overlay-title');
   const overlayPause = document.getElementById('overlay-pause');
   const btnStart = document.getElementById('btn-start');
+  const btnLevels = document.getElementById('btn-levels');
+  const btnInstructions = document.getElementById('btn-instructions');
+  const btnInstructionsBack = document.getElementById('btn-instructions-back');
+  const btnInstructionsPlay = document.getElementById('btn-instructions-play');
+  const btnLevelsBack = document.getElementById('btn-levels-back');
+  const btnLevelsPlay = document.getElementById('btn-levels-play');
+  const menuMain = document.getElementById('menu-main');
+  const menuInstructions = document.getElementById('menu-instructions');
+  const menuLevels = document.getElementById('menu-levels');
+  const selectedLevelTag = document.getElementById('selected-level-tag');
+  const levelCards = Array.from(document.querySelectorAll('.level-card'));
   const btnLevel = document.getElementById('btn-level');
   const btnPause = document.getElementById('btn-pause');
   const btnResume = document.getElementById('btn-resume');
@@ -53,6 +64,7 @@
   const LEVELS = [
     {
       name: 'Level 1',
+      title: 'Upper Spring Basin',
       mountains: [
         { cx: 0.08, cy: 0.12, rx: 0.28, ry: 0.26, rot: -0.25 },
         { cx: 0.92, cy: 0.1, rx: 0.26, ry: 0.22, rot: 0.3 },
@@ -83,6 +95,7 @@
     },
     {
       name: 'Level 2',
+      title: 'Crescent Gorge',
       mountains: [
         { cx: 0.06, cy: 0.5, rx: 0.2, ry: 0.38, rot: 0.1 },
         { cx: 0.94, cy: 0.42, rx: 0.22, ry: 0.34, rot: -0.12 },
@@ -187,9 +200,20 @@
     hud.classList.toggle('hidden', nextState === STATE.TITLE);
   }
 
+  function showMenuView(view) {
+    menuMain.classList.toggle('view-hidden', view !== 'main');
+    menuInstructions.classList.toggle('view-hidden', view !== 'instructions');
+    menuLevels.classList.toggle('view-hidden', view !== 'levels');
+  }
+
   function setLevel(index) {
     game.levelIndex = (index + LEVELS.length) % LEVELS.length;
-    btnLevel.textContent = LEVELS[game.levelIndex].name;
+    const lvl = LEVELS[game.levelIndex];
+    btnLevel.textContent = lvl.name;
+    selectedLevelTag.textContent = `Selected: ${lvl.name} · ${lvl.title}`;
+    levelCards.forEach((card, i) => {
+      card.classList.toggle('selected', i === game.levelIndex);
+    });
     clearPins();
   }
 
@@ -628,9 +652,26 @@
     }
   });
 
-  btnStart.addEventListener('click', () => {
+  function startSurvey() {
     clearPins();
+    showMenuView('main');
     setState(STATE.PLAYING);
+  }
+
+  btnStart.addEventListener('click', startSurvey);
+  btnInstructionsPlay.addEventListener('click', startSurvey);
+  btnLevelsPlay.addEventListener('click', startSurvey);
+
+  btnInstructions.addEventListener('click', () => showMenuView('instructions'));
+  btnInstructionsBack.addEventListener('click', () => showMenuView('main'));
+  btnLevels.addEventListener('click', () => showMenuView('levels'));
+  btnLevelsBack.addEventListener('click', () => showMenuView('main'));
+
+  levelCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      const idx = Number(card.dataset.level);
+      setLevel(idx);
+    });
   });
 
   btnLevel.addEventListener('click', () => {
