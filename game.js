@@ -8,6 +8,7 @@
   const hud = document.getElementById('hud');
   const areaValueEl = document.getElementById('area-value');
   const pinCountEl = document.getElementById('pin-count');
+  const cursorPosEl = document.getElementById('cursor-pos');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayPause = document.getElementById('overlay-pause');
   const btnStart = document.getElementById('btn-start');
@@ -133,7 +134,9 @@
     dpr: 1,
     time: 0,
     lastTimestamp: 0,
-    pointer: { x: 0, y: 0, active: false },
+    gridStep: 60,
+    pointer: { x: 0, y: 0, active: false, inputMode: 'mouse' },
+    keys: new Set(),
     pins: [],
     rain: [],
     ripples: [],
@@ -152,6 +155,15 @@
     canvas.width = Math.floor(game.width * game.dpr);
     canvas.height = Math.floor(game.height * game.dpr);
     ctx.setTransform(game.dpr, 0, 0, game.dpr, 0, 0);
+
+    game.gridStep = Math.max(48, Math.min(84, Math.floor(game.width / 18)));
+    if (game.pointer.x === 0 && game.pointer.y === 0) {
+      game.pointer.x = game.width * 0.5;
+      game.pointer.y = game.height * 0.5;
+    } else {
+      game.pointer.x = clamp(game.pointer.x, 0, game.width);
+      game.pointer.y = clamp(game.pointer.y, 0, game.height);
+    }
 
     seedAtmosphere();
   }
@@ -237,6 +249,21 @@
     const areaM2 = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
     areaValueEl.textContent = `${areaM2.toFixed(1)} m²`;
     pinCountEl.textContent = String(game.pins.length);
+    if (cursorPosEl) {
+      const gx = Math.floor(game.pointer.x / game.gridStep);
+      const gy = Math.floor(game.pointer.y / game.gridStep);
+      cursorPosEl.textContent = `${gx}, ${gy}`;
+    }
+  }
+
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function placePin(x, y) {
+    game.pins.push({ x, y });
+    spawnRipple(x, y, 28);
+    updateHUD();
   }
 
   // ---------------------------------------------------------------------------
@@ -246,6 +273,26 @@
     if (game.state === STATE.PAUSED) return;
 
     game.time += dt;
+
+    // Keyboard boundary-tracing cursor movement
+    if (game.state === STATE.PLAYING) {
+      let dx = 0;
+      let dy = 0;
+      if (game.keys.has('ArrowLeft') || game.keys.has('a') || game.keys.has('A')) dx -= 1;
+      if (game.keys.has('ArrowRight') || game.keys.has('d') || game.keys.has('D')) dx += 1;
+      if (game.keys.has('ArrowUp') || game.keys.has('w') || game.keys.has('W')) dy -= 1;
+      if (game.keys.has('ArrowDown') || game.keys.has('s') || game.keys.has('S')) dy += 1;
+
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        const speed = 320;
+        game.pointer.x = clamp(game.pointer.x + (dx / len) * speed * dt, 0, game.width);
+        game.pointer.y = clamp(game.pointer.y + (dy / len) * speed * dt, 0, game.height);
+        game.pointer.active = true;
+        game.pointer.inputMode = 'keyboard';
+        updateHUD();
+      }
+    }
 
     // Drift top-down cloud shadows & wisps
     for (const c of game.clouds) {
@@ -334,7 +381,7 @@
     ctx.save();
     ctx.strokeStyle = 'rgba(180, 212, 180, 0.06)';
     ctx.lineWidth = 1;
-    const step = Math.max(48, Math.min(84, Math.floor(w / 18)));
+    const step = game.gridStep;
     for (let x = step; x < w; x += step) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -568,13 +615,66 @@
   function drawPointerReticle() {
     if (!game.pointer.active || game.state !== STATE.PLAYING) return;
     const { x, y } = game.pointer;
+    const step = game.gridStep;
+    const gx = Math.floor(x / step);
+    const gy = Math.floor(y / step);
+    const cellX = gx * step;
+    const cellY = gy * step;
+    const pulse = 1 + Math.sin(game.time * 5.5) * 0.14;
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(240, 216, 163, 0.6)';
-    ctx.lineWidth = 1.2;
+
+    // Active grid cell highlight
+    ctx.fillStyle = 'rgba(229, 198, 131, 0.08)';
+    ctx.fillRect(cellX, cellY, step, step);
+    ctx.strokeStyle = 'rgba(229, 198, 131, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cellX, cellY, step, step);
+
+    // Subtle full-crosshair guide lines
+    ctx.strokeStyle = 'rgba(240, 216, 163, 0.16)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.moveTo(x - 28, y);
+    ctx.lineTo(x - 10, y);
+    ctx.moveTo(x + 10, y);
+    ctx.lineTo(x + 28, y);
+    ctx.moveTo(x, y - 28);
+    ctx.lineTo(x, y - 10);
+    ctx.moveTo(x, y + 10);
+    ctx.lineTo(x, y + 28);
     ctx.stroke();
+
+    // Pulsing outer survey ring
+    ctx.strokeStyle = 'rgba(240, 216, 163, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, 13 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp inner precision dot
+    ctx.fillStyle = '#f3f6f1';
+    ctx.beginPath();
+    ctx.arc(x, y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#182924';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Coordinate badge next to the cursor
+    const label = `${gx}, ${gy}`;
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const badgeX = Math.min(game.width - textW - 18, x + 16);
+    const badgeY = Math.max(24, y - 14);
+    ctx.fillStyle = 'rgba(20, 39, 32, 0.85)';
+    ctx.fillRect(badgeX - 5, badgeY - 12, textW + 10, 17);
+    ctx.strokeStyle = 'rgba(213, 178, 108, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(badgeX - 5, badgeY - 12, textW + 10, 17);
+    ctx.fillStyle = '#f3f6f1';
+    ctx.fillText(label, badgeX, badgeY);
+
     ctx.restore();
   }
 
@@ -623,10 +723,14 @@
     game.pointer.x = pos.x;
     game.pointer.y = pos.y;
     game.pointer.active = true;
+    game.pointer.inputMode = 'mouse';
+    if (game.state === STATE.PLAYING) updateHUD();
   });
 
   canvas.addEventListener('pointerleave', () => {
-    game.pointer.active = false;
+    if (game.pointer.inputMode === 'mouse') {
+      game.pointer.active = false;
+    }
   });
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -636,20 +740,38 @@
       return;
     }
     const pos = getCanvasCoords(e);
-    game.pins.push(pos);
-    spawnRipple(pos.x, pos.y, 28);
-    updateHUD();
+    game.pointer.x = pos.x;
+    game.pointer.y = pos.y;
+    game.pointer.active = true;
+    game.pointer.inputMode = 'mouse';
+    placePin(pos.x, pos.y);
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   window.addEventListener('keydown', (e) => {
+    if (
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key) &&
+      game.state === STATE.PLAYING
+    ) {
+      e.preventDefault();
+    }
+
+    game.keys.add(e.key);
+
     if (e.key === 'Escape') {
       if (game.state === STATE.PLAYING) setState(STATE.PAUSED);
       else if (game.state === STATE.PAUSED) setState(STATE.PLAYING);
     } else if ((e.key === 'c' || e.key === 'C') && game.state === STATE.PLAYING) {
       clearPins();
+    } else if ((e.key === ' ' || e.key === 'Enter') && game.state === STATE.PLAYING && !e.repeat) {
+      game.pointer.active = true;
+      placePin(game.pointer.x, game.pointer.y);
     }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    game.keys.delete(e.key);
   });
 
   function startSurvey() {
