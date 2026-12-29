@@ -209,6 +209,7 @@
     runoffLevel: 0.2,
     runoffPhase: 0,
     hasMovedCursor: false,
+    level2Unlocked: false,
   };
 
   // ---------------------------------------------------------------------------
@@ -458,12 +459,38 @@
 
     resultPanel.classList.toggle('success', passed);
     resultPanel.classList.toggle('failure', !passed);
-    resultEyebrow.textContent = passed ? 'Survey Accepted' : 'Out of Tolerance';
-    resultTitle.textContent = passed ? 'Target Matched!' : 'Try Again';
+    resultPanel.classList.remove('victory-anim');
+    void resultPanel.offsetWidth; // restart animation cleanly
+    if (passed) {
+      resultPanel.classList.add('victory-anim');
+      // Celebratory ripple burst on canvas
+      for (let i = 0; i < 5; i++) {
+        spawnRipple(
+          game.width * (0.3 + i * 0.1),
+          game.height * (0.45 + (i % 2) * 0.1),
+          50 + i * 14
+        );
+      }
+    }
+
+    const justUnlockedLevel2 = passed && game.levelIndex === 0 && !game.level2Unlocked;
+    if (justUnlockedLevel2) {
+      game.level2Unlocked = true;
+      updateLevelLocks();
+    }
+
+    resultEyebrow.textContent = passed ? 'Victory · Survey Accepted' : 'Out of Tolerance';
+    resultTitle.textContent = passed
+      ? game.levelIndex === 0
+        ? 'Level 1 Complete!'
+        : 'Target Matched!'
+      : 'Try Again';
     resultMeasured.textContent = `${measured.toFixed(1)} m²`;
     resultTarget.textContent = `${target.toFixed(1)} m²`;
     resultMessage.textContent = passed
-      ? `Excellent trace! ${accuracy}% accuracy with ${game.enclosedCells.length} enclosed cells.`
+      ? justUnlockedLevel2
+        ? `Victory! ${accuracy}% accuracy — Level 2 (Crescent Gorge) is now unlocked!`
+        : `Excellent trace! ${accuracy}% accuracy with ${game.enclosedCells.length} enclosed cells.`
       : `Your plot is ${Math.abs(diff).toFixed(1)} m² too ${diff < 0 ? 'small' : 'large'}. Aim within ±${Math.round(TARGET_TOLERANCE * 100)}% of the target.`;
 
     btnResultNext.classList.toggle('hidden', !passed);
@@ -476,14 +503,35 @@
     menuLevels.classList.toggle('view-hidden', view !== 'levels');
   }
 
+  function updateLevelLocks() {
+    levelCards.forEach((card, i) => {
+      const locked = i === 1 && !game.level2Unlocked;
+      card.classList.toggle('locked', locked);
+      card.disabled = locked;
+      const badge = card.querySelector('.level-badge');
+      if (badge) {
+        badge.textContent = locked ? '02 · LOCKED' : `0${i + 1}`;
+      }
+    });
+    if (btnLevel) {
+      btnLevel.disabled = !game.level2Unlocked && game.levelIndex === 0;
+      btnLevel.title = game.level2Unlocked
+        ? 'Switch level'
+        : 'Complete Level 1 to unlock Level 2';
+    }
+  }
+
   function setLevel(index) {
-    game.levelIndex = (index + LEVELS.length) % LEVELS.length;
+    const safeIndex = (index + LEVELS.length) % LEVELS.length;
+    if (safeIndex === 1 && !game.level2Unlocked) return;
+    game.levelIndex = safeIndex;
     const lvl = LEVELS[game.levelIndex];
     btnLevel.textContent = lvl.name;
     selectedLevelTag.textContent = `Selected: ${lvl.name} · ${lvl.title}`;
     levelCards.forEach((card, i) => {
       card.classList.toggle('selected', i === game.levelIndex);
     });
+    updateLevelLocks();
     if (game.width > 0) {
       buildGrid();
       buildMirrorsAndSwitches();
