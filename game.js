@@ -140,7 +140,15 @@
     gridCols: 0,
     gridRows: 0,
     gridCells: [],
-    pointer: { x: 0, y: 0, active: false, inputMode: 'mouse' },
+    pointer: {
+      x: 0,
+      y: 0,
+      targetX: 0,
+      targetY: 0,
+      active: false,
+      isDragging: false,
+      inputMode: 'mouse',
+    },
     keys: new Set(),
     pins: [],
     loopClosed: false,
@@ -181,10 +189,12 @@
     if (game.pointer.x === 0 && game.pointer.y === 0) {
       game.pointer.x = game.width * 0.5;
       game.pointer.y = game.height * 0.5;
-    } else {
-      game.pointer.x = clamp(game.pointer.x, 0, game.width);
-      game.pointer.y = clamp(game.pointer.y, 0, game.height);
     }
+    const clamped = clampToPlayableGrid(game.pointer.x, game.pointer.y);
+    game.pointer.x = clamped.x;
+    game.pointer.y = clamped.y;
+    game.pointer.targetX = clamped.x;
+    game.pointer.targetY = clamped.y;
     game.planimeter.lastX = game.pointer.x;
     game.planimeter.lastY = game.pointer.y;
 
@@ -424,6 +434,18 @@
     return Math.max(min, Math.min(max, val));
   }
 
+  function clampToPlayableGrid(x, y) {
+    const step = game.gridStep;
+    const minX = step * 0.5;
+    const minY = step * 0.5;
+    const maxX = Math.max(minX, Math.min(game.width - minX, (game.gridCols - 0.5) * step));
+    const maxY = Math.max(minY, Math.min(game.height - minY, (game.gridRows - 0.5) * step));
+    return {
+      x: clamp(x, minX, maxX),
+      y: clamp(y, minY, maxY),
+    };
+  }
+
   function placePin(x, y) {
     // Snap to current grid cell center for clean connected boundaries
     const cell = getCellAt(x, y);
@@ -477,13 +499,26 @@
 
       if (dx !== 0 || dy !== 0) {
         const len = Math.hypot(dx, dy);
-        const speed = 320;
-        game.pointer.x = clamp(game.pointer.x + (dx / len) * speed * dt, 0, game.width);
-        game.pointer.y = clamp(game.pointer.y + (dy / len) * speed * dt, 0, game.height);
+        const speed = 340;
+        const next = clampToPlayableGrid(
+          game.pointer.targetX + (dx / len) * speed * dt,
+          game.pointer.targetY + (dy / len) * speed * dt
+        );
+        game.pointer.targetX = next.x;
+        game.pointer.targetY = next.y;
         game.pointer.active = true;
         game.pointer.inputMode = 'keyboard';
-        updateHUD();
       }
+
+      // Smoothly interpolate cursor toward clamped target inside playable grid
+      const smooth = 1 - Math.exp(-18 * dt);
+      game.pointer.x += (game.pointer.targetX - game.pointer.x) * smooth;
+      game.pointer.y += (game.pointer.targetY - game.pointer.y) * smooth;
+      const safe = clampToPlayableGrid(game.pointer.x, game.pointer.y);
+      game.pointer.x = safe.x;
+      game.pointer.y = safe.y;
+
+      updateHUD();
 
       // Update terrace-sluice planimeter arm & boundary wheels
       updatePlanimeter(dt);
@@ -1077,14 +1112,24 @@
 
   canvas.addEventListener('pointermove', (e) => {
     const pos = getCanvasCoords(e);
-    game.pointer.x = pos.x;
-    game.pointer.y = pos.y;
+    const clamped = clampToPlayableGrid(pos.x, pos.y);
+    game.pointer.targetX = clamped.x;
+    game.pointer.targetY = clamped.y;
     game.pointer.active = true;
     game.pointer.inputMode = 'mouse';
-    if (game.state === STATE.PLAYING) updateHUD();
+
+    // Smooth click-and-drag boundary tracing across cells
+    if (game.state === STATE.PLAYING && game.pointer.isDragging && !game.loopClosed) {
+      const cell = getCellAt(clamped.x, clamped.y);
+      const last = game.pins[game.pins.length - 1];
+      if (cell && (!last || Math.hypot(cell.cx - last.x, cell.cy - last.y) > game.gridStep * 0.6)) {
+        placePin(clamped.x, clamped.y);
+      }
+    }
   });
 
   canvas.addEventListener('pointerleave', () => {
+    game.pointer.isDragging = false;
     if (game.pointer.inputMode === 'mouse') {
       game.pointer.active = false;
     }
@@ -1097,11 +1142,17 @@
       return;
     }
     const pos = getCanvasCoords(e);
-    game.pointer.x = pos.x;
-    game.pointer.y = pos.y;
+    const clamped = clampToPlayableGrid(pos.x, pos.y);
+    game.pointer.targetX = clamped.x;
+    game.pointer.targetY = clamped.y;
     game.pointer.active = true;
+    game.pointer.isDragging = true;
     game.pointer.inputMode = 'mouse';
-    placePin(pos.x, pos.y);
+    placePin(clamped.x, clamped.y);
+  });
+
+  window.addEventListener('pointerup', () => {
+    game.pointer.isDragging = false;
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
