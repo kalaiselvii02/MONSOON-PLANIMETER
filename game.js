@@ -8,11 +8,21 @@
   const hud = document.getElementById('hud');
   const terrainLegend = document.getElementById('terrain-legend');
   const areaValueEl = document.getElementById('area-value');
+  const targetValueEl = document.getElementById('target-value');
   const cellCountEl = document.getElementById('cell-count');
   const pinCountEl = document.getElementById('pin-count');
   const cursorPosEl = document.getElementById('cursor-pos');
   const overlayTitle = document.getElementById('overlay-title');
   const overlayPause = document.getElementById('overlay-pause');
+  const overlayResult = document.getElementById('overlay-result');
+  const resultPanel = document.getElementById('result-panel');
+  const resultEyebrow = document.getElementById('result-eyebrow');
+  const resultTitle = document.getElementById('result-title');
+  const resultMessage = document.getElementById('result-message');
+  const resultMeasured = document.getElementById('result-measured');
+  const resultTarget = document.getElementById('result-target');
+  const btnResultRetry = document.getElementById('btn-result-retry');
+  const btnResultNext = document.getElementById('btn-result-next');
   const btnStart = document.getElementById('btn-start');
   const btnLevels = document.getElementById('btn-levels');
   const btnInstructions = document.getElementById('btn-instructions');
@@ -35,10 +45,12 @@
     TITLE: 'title',
     PLAYING: 'playing',
     PAUSED: 'paused',
+    RESULT: 'result',
   };
 
   // Scale factor converting canvas px^2 to approximate terrace m^2
   const SQ_METERS_PER_PX = 0.04;
+  const TARGET_TOLERANCE = 0.15; // ±15% accuracy window
 
   // Shared top-down palette to keep both levels visually consistent
   const PALETTE = {
@@ -68,6 +80,7 @@
     {
       name: 'Level 1',
       title: 'Upper Spring Basin',
+      targetArea: 220,
       mountains: [
         { cx: 0.08, cy: 0.12, rx: 0.28, ry: 0.26, rot: -0.25 },
         { cx: 0.92, cy: 0.1, rx: 0.26, ry: 0.22, rot: 0.3 },
@@ -99,6 +112,7 @@
     {
       name: 'Level 2',
       title: 'Crescent Gorge',
+      targetArea: 320,
       mountains: [
         { cx: 0.06, cy: 0.5, rx: 0.2, ry: 0.38, rot: 0.1 },
         { cx: 0.94, cy: 0.42, rx: 0.22, ry: 0.34, rot: -0.12 },
@@ -345,8 +359,32 @@
     game.state = nextState;
     overlayTitle.classList.toggle('hidden', nextState !== STATE.TITLE);
     overlayPause.classList.toggle('hidden', nextState !== STATE.PAUSED);
+    overlayResult.classList.toggle('hidden', nextState !== STATE.RESULT);
     hud.classList.toggle('hidden', nextState === STATE.TITLE);
     terrainLegend.classList.toggle('hidden', nextState === STATE.TITLE);
+  }
+
+  function evaluateEnclosure() {
+    const level = LEVELS[game.levelIndex];
+    const measured = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
+    const target = level.targetArea;
+    const diff = measured - target;
+    const errorRatio = Math.abs(diff) / target;
+    const passed = errorRatio <= TARGET_TOLERANCE;
+    const accuracy = Math.max(0, Math.round((1 - errorRatio) * 100));
+
+    resultPanel.classList.toggle('success', passed);
+    resultPanel.classList.toggle('failure', !passed);
+    resultEyebrow.textContent = passed ? 'Survey Accepted' : 'Out of Tolerance';
+    resultTitle.textContent = passed ? 'Target Matched!' : 'Try Again';
+    resultMeasured.textContent = `${measured.toFixed(1)} m²`;
+    resultTarget.textContent = `${target.toFixed(1)} m²`;
+    resultMessage.textContent = passed
+      ? `Excellent trace! ${accuracy}% accuracy with ${game.enclosedCells.length} enclosed cells.`
+      : `Your plot is ${Math.abs(diff).toFixed(1)} m² too ${diff < 0 ? 'small' : 'large'}. Aim within ±${Math.round(TARGET_TOLERANCE * 100)}% of the target.`;
+
+    btnResultNext.classList.toggle('hidden', !passed);
+    setState(STATE.RESULT);
   }
 
   function showMenuView(view) {
@@ -418,7 +456,11 @@
 
   function updateHUD() {
     const areaM2 = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
+    const targetM2 = LEVELS[game.levelIndex].targetArea;
     areaValueEl.textContent = `${areaM2.toFixed(1)} m²`;
+    if (targetValueEl) {
+      targetValueEl.textContent = `${targetM2.toFixed(1)} m²`;
+    }
     if (cellCountEl) {
       cellCountEl.textContent = String(game.enclosedCells.length);
     }
@@ -467,6 +509,7 @@
         recomputeEnclosure();
         spawnRipple(first.x, first.y, 44);
         updateHUD();
+        evaluateEnclosure();
         return;
       }
     }
@@ -1217,6 +1260,16 @@
   });
 
   btnClear.addEventListener('click', clearPins);
+
+  btnResultRetry.addEventListener('click', () => {
+    clearPins();
+    setState(STATE.PLAYING);
+  });
+
+  btnResultNext.addEventListener('click', () => {
+    setLevel(game.levelIndex + 1);
+    setState(STATE.PLAYING);
+  });
 
   // Boot
   resizeCanvas();
