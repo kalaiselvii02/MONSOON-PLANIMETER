@@ -8,6 +8,7 @@
   const hud = document.getElementById('hud');
   const terrainLegend = document.getElementById('terrain-legend');
   const areaValueEl = document.getElementById('area-value');
+  const cellCountEl = document.getElementById('cell-count');
   const pinCountEl = document.getElementById('pin-count');
   const cursorPosEl = document.getElementById('cursor-pos');
   const overlayTitle = document.getElementById('overlay-title');
@@ -142,6 +143,8 @@
     pointer: { x: 0, y: 0, active: false, inputMode: 'mouse' },
     keys: new Set(),
     pins: [],
+    loopClosed: false,
+    enclosedCells: [],
     rain: [],
     ripples: [],
     clouds: [],
@@ -341,7 +344,40 @@
 
   function clearPins() {
     game.pins = [];
+    game.loopClosed = false;
+    game.enclosedCells = [];
     updateHUD();
+  }
+
+  function isPointInPolygon(px, py, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i].x;
+      const yi = polygon[i].y;
+      const xj = polygon[j].x;
+      const yj = polygon[j].y;
+
+      const intersect =
+        yi > py !== yj > py &&
+        px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function recomputeEnclosure() {
+    game.enclosedCells = [];
+    if (!game.loopClosed || game.pins.length < 3) return;
+
+    for (let r = 0; r < game.gridRows; r++) {
+      const row = game.gridCells[r];
+      for (let c = 0; c < game.gridCols; c++) {
+        const cell = row[c];
+        if (isPointInPolygon(cell.cx, cell.cy, game.pins)) {
+          game.enclosedCells.push(cell);
+        }
+      }
+    }
   }
 
   function computePolygonAreaPx(points) {
@@ -358,6 +394,9 @@
   function updateHUD() {
     const areaM2 = computePolygonAreaPx(game.pins) * SQ_METERS_PER_PX;
     areaValueEl.textContent = `${areaM2.toFixed(1)} m²`;
+    if (cellCountEl) {
+      cellCountEl.textContent = String(game.enclosedCells.length);
+    }
     pinCountEl.textContent = String(game.pins.length);
     if (cursorPosEl) {
       const gx = Math.floor(game.pointer.x / game.gridStep);
@@ -371,8 +410,36 @@
   }
 
   function placePin(x, y) {
-    game.pins.push({ x, y });
-    spawnRipple(x, y, 28);
+    // Snap to current grid cell center for clean connected boundaries
+    const cell = getCellAt(x, y);
+    const px = cell ? cell.cx : x;
+    const py = cell ? cell.cy : y;
+
+    // Starting a new trace after a closed loop
+    if (game.loopClosed) {
+      game.pins = [];
+      game.loopClosed = false;
+      game.enclosedCells = [];
+    }
+
+    // Check if closing the loop back onto the first pin
+    if (game.pins.length >= 3) {
+      const first = game.pins[0];
+      if (Math.hypot(px - first.x, py - first.y) <= game.gridStep * 0.45) {
+        game.loopClosed = true;
+        recomputeEnclosure();
+        spawnRipple(first.x, first.y, 44);
+        updateHUD();
+        return;
+      }
+    }
+
+    // Ignore duplicate consecutive pin on the exact same cell
+    const last = game.pins[game.pins.length - 1];
+    if (last && Math.hypot(px - last.x, py - last.y) < 1) return;
+
+    game.pins.push({ x: px, y: py });
+    spawnRipple(px, py, 28);
     updateHUD();
   }
 
@@ -677,29 +744,49 @@
     const pins = game.pins;
     if (pins.length === 0) return;
 
+    const step = game.gridStep;
+
+    // Highlight enclosed grid cells when the boundary is closed
+    if (game.loopClosed && game.enclosedCells.length > 0) {
+      ctx.save();
+      for (const cell of game.enclosedCells) {
+        ctx.fillStyle = 'rgba(229, 198, 131, 0.24)';
+        ctx.fillRect(cell.x + 1, cell.y + 1, step - 2, step - 2);
+        ctx.strokeStyle = 'rgba(240, 216, 163, 0.55)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(cell.x + 2, cell.y + 2, step - 4, step - 4);
+      }
+      ctx.restore();
+    }
+
     if (pins.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(pins[0].x, pins[0].y);
       for (let i = 1; i < pins.length; i++) {
         ctx.lineTo(pins[i].x, pins[i].y);
       }
-      if (pins.length >= 3) {
+      if (game.loopClosed || pins.length >= 3) {
         ctx.closePath();
-        ctx.fillStyle = 'rgba(213, 178, 108, 0.22)';
+        ctx.fillStyle = game.loopClosed
+          ? 'rgba(120, 196, 128, 0.16)'
+          : 'rgba(213, 178, 108, 0.12)';
         ctx.fill();
       }
-      ctx.strokeStyle = '#e5c683';
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = game.loopClosed ? '#f0d8a3' : '#e5c683';
+      ctx.lineWidth = game.loopClosed ? 3 : 2.2;
+      ctx.setLineDash(game.loopClosed ? [] : [7, 5]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    if (game.pointer.active && game.state === STATE.PLAYING) {
+    if (game.pointer.active && game.state === STATE.PLAYING && !game.loopClosed) {
       const last = pins[pins.length - 1];
+      const cell = getCellAt(game.pointer.x, game.pointer.y);
+      const tx = cell ? cell.cx : game.pointer.x;
+      const ty = cell ? cell.cy : game.pointer.y;
       ctx.beginPath();
       ctx.moveTo(last.x, last.y);
-      ctx.lineTo(game.pointer.x, game.pointer.y);
+      ctx.lineTo(tx, ty);
       ctx.strokeStyle = 'rgba(240, 216, 163, 0.55)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -707,12 +794,14 @@
 
     for (let i = 0; i < pins.length; i++) {
       const p = pins[i];
+      const isFirstCloseTarget =
+        i === 0 && !game.loopClosed && pins.length >= 3;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-      ctx.fillStyle = '#182924';
+      ctx.arc(p.x, p.y, isFirstCloseTarget ? 9.5 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = isFirstCloseTarget ? '#3b734e' : '#182924';
       ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = '#e5c683';
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = isFirstCloseTarget ? '#f8e6b8' : '#e5c683';
       ctx.stroke();
 
       ctx.beginPath();
